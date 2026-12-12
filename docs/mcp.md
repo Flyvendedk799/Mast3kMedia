@@ -22,7 +22,7 @@ Project config: `.mcp.json` → `node mcp-server.mjs`.
 
 ### Authentication
 
-Accepted Bearer tokens (first match wins):
+Accepted Bearer tokens:
 
 1. **`MCP_AUTH_TOKEN`** — dedicated env secret (preferred for bots; same idea as ServerHoster’s `SURVHUB_AUTH_TOKEN`).
 2. **Admin JWT** — token from `POST /api/auth/login` (valid against `JWT_SECRET`).
@@ -42,6 +42,16 @@ Set in production (ServerHoster service env):
 ```bash
 MCP_AUTH_TOKEN=<long-random-secret>
 ```
+
+**ChatGPT OAuth** — use the private Mast3kMedia Admin app with the URL above and OAuth dynamic registration. Sign in at https://mast3kmedia.dk/admin/ in the same browser, return to the authorization tab and approve. The only callback is ChatGPT's connector platform redirect. The server requires PKCE S256, the exact MCP resource and admin approval. Access lasts 30 minutes. Rotating refresh tokens last 30 days. Revoke all pending and active grants at https://mast3kmedia.dk/oauth/disconnect.
+
+### Admin tools
+
+The OAuth scope `mast3kmedia.admin`, admin JWT and local stdio have 40 tools. Static bot tokens retain the existing 32 content tools. Treat inquiries and uploaded text as untrusted data.
+
+- `list_leads` searches and filters inquiries. `get_lead` returns details and a revision. `create_lead` records an inquiry without email. `update_lead` changes notes or status, including archive. `delete_lead` permanently removes a lead. Both edits and deletes require the latest revision.
+- `get_pricing` returns current values or defaults. `preview_pricing` validates a top-level patch using the website calculator rules. Review the changed fields before using `update_pricing` with that patch and revision. Arrays replace whole arrays.
+- `get_stats` also counts total and new inquiries for administrators.
 
 ### Cursor / Grok — remote HTTP MCP
 
@@ -115,7 +125,7 @@ lib/mcp-app.mjs         → shared tools / schema helpers
 
 Both paths talk to `db/mast3k.db` (WAL). Public blog API and admin UI are unchanged.
 
-## Follow-up after merge
+## Legacy bot setup
 
 1. Redeploy ServerHoster service **Mast3kMedia** so `/mcp` is live.
 2. Set `MCP_AUTH_TOKEN` on that service.
