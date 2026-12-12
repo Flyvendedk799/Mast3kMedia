@@ -144,7 +144,7 @@
 
   function renderOverview(p) {
     if (!p.long_description) return '';
-    return '<section class="section-pad" style="padding-top:clamp(2.5rem,5vw,4rem)">' +
+    return '<section id="case-sec-overview" data-case-group="brief" class="section-pad" style="padding-top:clamp(2.5rem,5vw,4rem)">' +
       '<div class="shell shell-read">' +
       '<div class="case-brief" data-reveal="up">' + formatParagraphs(p.long_description) + '</div>' +
       '</div>' +
@@ -161,7 +161,7 @@
       return '<div class="metric"><div class="metric-n">' + esc(m.value) + '</div><div class="metric-l">' + esc(m.label) + '</div></div>';
     }).join('');
     
-    return '<section class="section-pad" style="padding-block:clamp(2rem,4vw,3rem)">' +
+    return '<section id="case-sec-metrics" data-case-group="brief" class="section-pad" style="padding-block:clamp(2rem,4vw,3rem)">' +
       '<div class="shell shell-read">' +
       '<div class="ih ih-tight" data-reveal="up"><span class="eyebrow">Resultater</span></div>' +
       '<div class="metric-band" data-reveal="up" style="grid-template-columns: repeat(' + items.length + ', 1fr)">' +
@@ -189,7 +189,7 @@
         '</div>';
     }
     var gridStyle = (!p.challenge || !p.approach) ? ' style="grid-template-columns: 1fr"' : '';
-    return '<section class="section-pad" style="padding-top:clamp(2rem,4vw,3rem)">' +
+    return '<section id="case-sec-narrative" data-case-group="both" class="section-pad" style="padding-top:clamp(2rem,4vw,3rem)">' +
       '<div class="shell about-cols"' + gridStyle + '>' + html + '</div>' +
       '</section>';
   }
@@ -213,7 +213,7 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>' +
       esc(domain) + (p.case_url ? ' <span style="font-size:10px;opacity:0.7">↗</span></a>' : '');
 
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-features" data-case-group="tech" class="section-pad" style="padding-top:0">' +
       '<div class="shell">' +
       '<div class="ih" data-reveal="up">' +
       '<span class="eyebrow">Highlights</span>' +
@@ -239,7 +239,7 @@
     var before = byRole(media, 'before')[0];
     var after = byRole(media, 'after')[0];
     if (!before || !after) return '';
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-ba" data-case-group="tech" class="section-pad" style="padding-top:0">' +
       '<div class="shell">' +
       '<div class="ih" data-reveal="up">' +
       '<span class="eyebrow">Før / efter</span>' +
@@ -257,7 +257,7 @@
 
   function renderResults(p) {
     if (!p.results) return '';
-    return '<section class="section-pad results-section">' +
+    return '<section id="case-sec-results" data-case-group="brief" class="section-pad results-section">' +
       '<div class="shell"><div class="results-content" data-reveal="up">' +
       '<span class="eyebrow">Resultater</span>' +
       '<h2 class="ih-title display" style="margin-bottom:1.4rem">Hvad vi opnåede.</h2>' +
@@ -275,7 +275,7 @@
       return '<figure class="shot ' + cls + '">' + imageMarkup(item, item.caption || p.title) +
         '<figcaption>' + mediaCaption(item, 'Produktscreenshot') + '</figcaption></figure>';
     }).join('');
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-gallery" data-case-group="tech" class="section-pad" style="padding-top:0">' +
       '<div class="shell">' +
       '<div class="ih" data-reveal="up"><span class="eyebrow">Inde i produktet</span><h2 class="ih-title display">Screenshots.</h2></div>' +
       '<div class="shots" data-reveal="stagger">' + shotsHtml + '</div>' +
@@ -303,7 +303,7 @@
         imageMarkup(mobile, 'Mobil') + '<span class="mock-label">' + esc(mobile.caption || 'Mobil') + '</span></div></div>';
     }
     var singleCls = (!desktop || !mobile) ? ' devices-single' : '';
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-devices" data-case-group="tech" class="section-pad" style="padding-top:0">' +
       '<div class="shell">' +
       '<div class="ih" data-reveal="up"><span class="eyebrow">På alle skærme</span><h2 class="ih-title display">Skarp på hver viewport.</h2><p class="ih-sub">Fuldt responsivt design — fra desktop til mobil.</p></div>' +
       '<div class="devices' + singleCls + '" data-reveal="up">' + html + '</div>' +
@@ -320,7 +320,7 @@
         '<span class="play-mini"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>' +
         '<figcaption class="vid-cap">' + mediaCaption(item, 'Demovideo') + '</figcaption></figure>';
     }).join('');
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-videos" data-case-group="tech" class="section-pad" style="padding-top:0">' +
       '<div class="shell">' +
       '<div class="ih" data-reveal="up"><span class="eyebrow">I bevægelse</span><h2 class="ih-title display">Demovideoer.</h2></div>' +
       '<div class="vid-row" data-reveal="stagger">' + vidsHtml + '</div>' +
@@ -353,7 +353,7 @@
         '</blockquote>';
     }
 
-    return '<section class="section-pad" style="padding-top:0">' +
+    return '<section id="case-sec-stack" data-case-group="both" class="section-pad" style="padding-top:0">' +
       '<div class="shell about-cols"' + gridStyle + '>' + techHtml + testiHtml + '</div>' +
       '</section>';
   }
@@ -492,7 +492,7 @@
     var blocks = Array.isArray(p.blocks) ? p.blocks : [];
     if (!blocks.length) return '';
     var r = blockRenderers();
-    return '<div id="case-blocks">' + blocks.map(function(b) {
+    return '<div id="case-blocks" data-case-group="tech">' + blocks.map(function(b) {
       if (!b || !b.type || !r[b.type]) return '';
       try { return r[b.type](b) || ''; } catch (e) { return ''; }
     }).join('') + '</div>';
@@ -537,10 +537,46 @@
       '</div></section>' + nextSection;
   }
 
+  function renderCaseModeBar(p, media) {
+    if (p._experience && p._experience.enable_case_modes === false) return '';
+    var anchors = [];
+    if (p.long_description) anchors.push(['#case-sec-overview', 'Overblik']);
+    if (p.metrics && p.metrics.length) anchors.push(['#case-sec-metrics', 'Nøgletal']);
+    if (p.challenge || p.approach) anchors.push(['#case-sec-narrative', 'Løsning']);
+    if (p.results) anchors.push(['#case-sec-results', 'Resultater']);
+    if (byRole(media, 'feature').filter(isImage).length) anchors.push(['#case-sec-features', 'Funktioner']);
+    if (byRole(media, 'device-desktop')[0] || byRole(media, 'device-mobile')[0]) anchors.push(['#case-sec-devices', 'Viewports']);
+    if (media.filter(function (m) { return isImage(m) && (roleOf(m) === 'gallery' || roleOf(m) === 'demo'); }).length) anchors.push(['#case-sec-gallery', 'Screenshots']);
+    if (Array.isArray(p.tech_stack) && p.tech_stack.length) anchors.push(['#case-sec-stack', 'Tech Stack']);
+    if (Array.isArray(p.blocks) && p.blocks.length) anchors.push(['#case-blocks', 'Forløb & Dybde']);
+
+    var jumpHtml = anchors.length > 1
+      ? '<nav class="case-jumps" aria-label="Sektioner i casen">' + anchors.map(function (a) {
+          return '<a class="case-jump mono" href="' + a[0] + '">' + esc(a[1]) + '</a>';
+        }).join('') + '</nav>'
+      : '';
+
+    return '<div class="case-mode-bar" id="caseModeBar">' +
+      '<div class="shell case-mode-inner">' +
+        '<div class="case-modes" role="tablist" aria-label="Læsetilstand">' +
+          '<button type="button" role="tab" aria-selected="true" class="case-mode-btn active mono" data-case-mode-btn="full">Fuld case</button>' +
+          '<button type="button" role="tab" aria-selected="false" class="case-mode-btn mono" data-case-mode-btn="brief">Hurtigt overblik</button>' +
+          '<button type="button" role="tab" aria-selected="false" class="case-mode-btn mono" data-case-mode-btn="tech">Teknisk &amp; Visuel</button>' +
+        '</div>' +
+        jumpHtml +
+        '<div class="case-utils">' +
+          '<button type="button" class="case-util-btn mono" data-case-copy-link title="Kopiér link til case">Kopiér link</button>' +
+          '<button type="button" class="case-util-btn mono" data-case-print title="Print eller gem som PDF">Print / PDF</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
   function renderCase(p) {
     p = p || {};
     var media = getMedia(p);
     return renderHero(p, media) +
+      renderCaseModeBar(p, media) +
       renderOverview(p) +
       renderMetricChart(p) +
       renderChallengeApproach(p) +

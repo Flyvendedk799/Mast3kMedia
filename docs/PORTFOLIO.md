@@ -2,7 +2,7 @@
 
 Projects (cases) live in the `projects` table in the same SQLite DB as the blog. The admin form (`/admin`), the REST API and the MCP tools all read and write the same fields through `lib/casework.js`, so an agent can fill in everything an admin can. See [BLOG.md](./BLOG.md) for the blog and [mcp.md](./mcp.md) for MCP transport and auth.
 
-Public pages: listing `/arbejde.html`, case `/arbejde/<slug>` (published only), draft preview `/arbejde/preview/<token>`.
+Public pages: listing `/arbejde.html` (supports 6 admin-governed views, spotlight, quick-look drawer, side-by-side comparison and `⌘K` command palette), curated collection `/arbejde/samling/<slug>`, case `/arbejde/<slug>` (published only, with reading focus modes and PDF print stylesheet), draft preview `/arbejde/preview/<token>`, feeds `/arbejde/feed.json` and `/arbejde/rss.xml`.
 
 ## Fields
 
@@ -108,6 +108,18 @@ The link renders the case exactly like the public page, with `<meta name="robots
 | POST | `/api/admin/projects/:ref/preview` | Signed preview link |
 | POST | `/api/admin/uploads` | Upload raw bytes (`X-Filename`, `X-Content-SHA256`) |
 | DELETE | `/api/admin/uploads/:name` | Delete (`?force=1`) |
+| GET / PUT | `/api/admin/portfolio/experience` | Read / update public portfolio view configuration & spotlight |
+| POST | `/api/admin/portfolio/experience/preview` | Validate & diff proposed view configuration patch |
+| GET | `/api/admin/portfolio/health` | Portfolio readiness radar (0-100 scores, coverage, orphan uploads) |
+| GET / POST | `/api/admin/collections` | List / create curated project collections |
+| PUT / DELETE | `/api/admin/collections/:ref` | Update / delete curated collection |
+| POST | `/api/admin/projects/:ref/clone` | Clone project as draft template |
+| POST | `/api/admin/projects/batch` | Atomic multi-project batch update |
+| POST | `/api/admin/projects/compare` | Compare 2-5 projects (drafts included) |
+| GET | `/api/admin/snapshots` | List project snapshots (`?ref=<slug\|id>`) |
+| POST | `/api/admin/snapshots/:id/restore` | Restore project from snapshot |
+
+Public read endpoints: `GET /api/portfolio/experience`, `GET /api/projects/query`, `GET /api/projects/compare?refs=a,b`, `GET /api/collections`, `GET /api/collections/:slug`, `GET /api/openapi.json`, `GET /.well-known/ai-plugin.json`.
 
 ## MCP tools
 
@@ -115,7 +127,14 @@ The link renders the case exactly like the public page, with `<meta name="robots
 |------|---------|
 | `describe_project_schema` | Fields, categories, industries, block shapes, media roles and providers, upload limits |
 | `list_projects` / `get_project` / `get_stats` | Read |
-| `create_project` / `update_project` / `delete_project` | CRUD; update is partial |
+| `query_projects` | Multi-faceted search + projection into `cards`, `spec_table`, `timeline`, `tech_matrix`, `executive_brief` or `full` |
+| `compare_projects` | Structured side-by-side comparison matrix of 2-5 projects |
+| `audit_portfolio_health` | Readiness score (0-100), media role coverage, validation issues and orphan uploads |
+| `create_project` / `update_project` / `delete_project` | CRUD with automatic rollback snapshots; update is partial |
+| `clone_project` / `batch_update_projects` | Draft cloning and atomic multi-project updates |
+| `list_collections` / `get_collection` / `save_collection` / `delete_collection` | Curated thematic collections (`/arbejde/samling/<slug>`) |
+| `list_project_snapshots` / `restore_project_snapshot` | Snapshot history and safe rollback |
+| `get_portfolio_experience` / `preview_portfolio_experience` / `update_portfolio_experience` | Admin/ChatGPT OAuth governance over live public views, spotlight, presets and toggles |
 | `bulk_import` | Create many projects with the full field set |
 | `set_blocks` / `add_media` | Layout blocks and case media |
 | `upload_media` / `delete_media` | Media with integrity checks and usage-aware delete |

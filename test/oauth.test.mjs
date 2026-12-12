@@ -154,9 +154,14 @@ test('admin consent, tool boundaries, revisions, disconnect', async (t) => {
   assert.ok(access_token);
   const tools = await mcpToolList(base, access_token);
   const old = await mcpToolList(base, 'legacy');
-  assert.equal(tools.length, old.length + 8);
+  assert.equal(tools.length, old.length + 11);
   assert.ok(
-    !old.some((t) => t.name.includes('lead') || t.name.includes('pricing')),
+    !old.some(
+      (t) =>
+        t.name.includes('lead') ||
+        t.name.includes('pricing') ||
+        t.name.includes('portfolio_experience'),
+    ),
   );
   t.diagnostic('Admin tools: ' + tools.length);
   const call = (name, args) => mcpTool(base, access_token, name, args);
@@ -184,6 +189,15 @@ test('admin consent, tool boundaries, revisions, disconnect', async (t) => {
     'Test',
   );
   assert.ok((await call('update_pricing', { revision, patch })).isError);
+
+  const expPatch = { default_view: 'timeline', spotlight_label: 'Fokus projekt' };
+  const expPreview = (await call('preview_portfolio_experience', { patch: expPatch })).data;
+  assert.ok(expPreview.changed.includes('default_view'));
+  assert.equal((await call('get_portfolio_experience')).data.config.default_view, 'grid');
+  const expUpdated = (await call('update_portfolio_experience', { revision: expPreview.revision, patch: expPatch })).data;
+  assert.equal(expUpdated.config.default_view, 'timeline');
+  assert.ok((await call('update_portfolio_experience', { revision: expPreview.revision, patch: expPatch })).isError);
+
   assert.equal((await post('disconnect', { allow: true }, admin)).status, 200);
   assert.equal(
     (

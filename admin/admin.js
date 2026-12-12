@@ -28,6 +28,15 @@ const S = {
   leadSource: '',
   leadOpenId: null,
   pricing: null,
+  projectMode: 'table', // 'table' | 'kanban' | 'order' | 'health' | 'snapshots'
+  selectedIds: new Set(),
+  orderDraft: [],
+  healthReport: null,
+  snapshots: [],
+  experience: null,
+  experienceRevision: null,
+  collections: [],
+  editingCollection: null,
 };
 
 // ── API ────────────────────────────────────────────────────────────────────────
@@ -74,6 +83,21 @@ const api = {
   deleteProject: (id)     => api.req('DELETE', `/api/admin/projects/${id}`),
   setStatus:   (id, s)    => api.req('PATCH',  `/api/admin/projects/${id}/status`, { status: s }),
   setFeatured: (id, f)    => api.req('PATCH',  `/api/admin/projects/${id}/featured`, { featured: f }),
+  reorderProjects: (order)=> api.req('POST',   '/api/admin/projects/reorder', { order }),
+  cloneProject:(ref, d={})=> api.req('POST',   `/api/admin/projects/${encodeURIComponent(ref)}/clone`, d),
+  batchProjects:(d)       => api.req('POST',   '/api/admin/projects/batch', d),
+  previewProject:(ref, h=24)=> api.req('POST', `/api/admin/projects/${encodeURIComponent(ref)}/preview`, { hours: h }),
+  validateProject:(ref)   => api.req('GET',    `/api/admin/projects/${encodeURIComponent(ref)}/validate?remote=0`),
+  getPortfolioHealth: ()  => api.req('GET',    '/api/admin/portfolio/health'),
+  getSnapshots:(ref='')   => api.req('GET',    `/api/admin/snapshots${ref ? '?ref=' + encodeURIComponent(ref) : ''}`),
+  restoreSnapshot:(id)    => api.req('POST',   `/api/admin/snapshots/${id}/restore`),
+  getExperience: ()       => api.req('GET',    '/api/admin/portfolio/experience'),
+  experienceDefaults: ()  => api.req('GET',    '/api/admin/portfolio/experience/defaults'),
+  saveExperience: (d)     => api.req('PUT',    '/api/admin/portfolio/experience', d),
+  getCollections: ()      => api.req('GET',    '/api/admin/collections'),
+  createCollection: (d)   => api.req('POST',   '/api/admin/collections', d),
+  updateCollection: (ref, d) => api.req('PUT', `/api/admin/collections/${encodeURIComponent(ref)}`, d),
+  deleteCollection: (ref) => api.req('DELETE', `/api/admin/collections/${encodeURIComponent(ref)}`),
   getBlogPosts: ()        => api.req('GET',    '/api/admin/blog/posts'),
   getBlogPost:  (id)      => api.req('GET',    `/api/admin/blog/posts/${id}`),
   createBlogPost: (d)     => api.req('POST',   '/api/admin/blog/posts', d),
@@ -255,9 +279,10 @@ function navigate(view, params = {}) {
   });
 
   // Show correct view
-  const views = ['dashboardView','leadsView','pricingView','projectsView','formView','blogPostsView','blogFormView','blogCategoriesView'];
+  const views = ['dashboardView','leadsView','pricingView','projectsView','portfolioStudioView','formView','blogPostsView','blogFormView','blogCategoriesView'];
   const map   = {
-    dashboard:'dashboardView', leads:'leadsView', pricing:'pricingView', projects:'projectsView', form:'formView',
+    dashboard:'dashboardView', leads:'leadsView', pricing:'pricingView', projects:'projectsView',
+    portfolioStudio:'portfolioStudioView', form:'formView',
     blogPosts:'blogPostsView', blogForm:'blogFormView', blogCategories:'blogCategoriesView',
   };
   views.forEach(id => { $(`.view#${id}`) && ($(`.view#${id}`).hidden = (map[view] !== id)); });
@@ -265,6 +290,7 @@ function navigate(view, params = {}) {
   // Topbar title
   const titles = {
     dashboard: 'Dashboard', leads: 'Henvendelser', pricing: 'Prisberegner', projects: 'Projekter',
+    portfolioStudio: 'Visninger & Samlinger',
     form: S.editId ? 'Rediger projekt' : 'Nyt projekt',
     blogPosts: 'Blog-indlæg',
     blogForm: S.blogEditId ? 'Rediger indlæg' : 'Nyt indlæg',
@@ -280,6 +306,7 @@ function navigate(view, params = {}) {
   if (view === 'leads')     loadLeads();
   if (view === 'pricing')   loadPricing();
   if (view === 'projects')  loadProjects();
+  if (view === 'portfolioStudio') loadPortfolioStudio();
   if (view === 'form')      loadForm();
   if (view === 'blogPosts') loadBlogPosts();
   if (view === 'blogForm')  loadBlogForm();
@@ -308,6 +335,14 @@ function navigate(view, params = {}) {
     const saveBtn = el('button', 'btn-primary', 'Gem prisberegner');
     resetBtn.onclick = resetPricingEditor;
     saveBtn.onclick = savePricingEditor;
+    actions.append(resetBtn, saveBtn);
+  }
+  if (view === 'portfolioStudio') {
+    const actions = $('#topbarActions');
+    const resetBtn = el('button', 'btn-outline', 'Nulstil visninger');
+    const saveBtn = el('button', 'btn-primary', 'Gem visningsoplevelse');
+    resetBtn.onclick = resetExperienceEditor;
+    saveBtn.onclick = saveExperienceEditor;
     actions.append(resetBtn, saveBtn);
   }
 }
@@ -343,6 +378,8 @@ async function loadDashboard() {
     if (blogBadge) blogBadge.textContent = stats.blog_posts || '';
     const catBadge = $('#blogCatCount');
     if (catBadge) catBadge.textContent = stats.blog_categories || '';
+    const colBadge = $('#collectionCount');
+    if (colBadge) colBadge.textContent = stats.collections || '';
 
     // Recent projects table (last 5)
     renderProjectsTable($('#dashProjectsList'), projects.slice(0, 5), true);
@@ -531,38 +568,144 @@ function renderLeadsTable(container, leads) {
   });
 }
 
-// ── Projects list ──────────────────────────────────────────────────────────────
+// ── Projects list & multi-mode management studio ──────────────────────────────
 async function loadProjects() {
   try {
     S.projects = await api.getProjects();
-    renderFilteredProjects();
+    const badge = $('#projectCount');
+    if (badge) badge.textContent = S.projects.length;
+    S.selectedIds = new Set([...S.selectedIds].filter(id => S.projects.some(p => p.id === id)));
+    renderProjectModeTabs();
+    await renderActiveProjectsMode();
   } catch (err) {
     toast('Kunne ikke hente projekter: ' + err.message, 'error');
   }
 
-  // New project button
   $('#newProjectBtn').onclick = () => navigate('form', { editId: null });
+  const gotoExp = $('#gotoExperienceBtn');
+  if (gotoExp) gotoExp.onclick = () => navigate('portfolioStudio');
 
-  // Search + filter
   $('#projectSearch').oninput = debounce(() => {
     S.filterQuery = $('#projectSearch').value.toLowerCase();
-    renderFilteredProjects();
+    renderActiveProjectsMode();
   }, 200);
   $('#statusFilter').onchange = () => {
     S.filterStatus = $('#statusFilter').value;
-    renderFilteredProjects();
+    renderActiveProjectsMode();
   };
 }
 
-function renderFilteredProjects() {
-  const filtered = S.projects.filter(p => {
+function renderProjectModeTabs() {
+  const wrap = $('#adminProjectModes');
+  if (!wrap) return;
+  wrap.querySelectorAll('[data-pmode]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.pmode === S.projectMode);
+    btn.onclick = () => {
+      S.projectMode = btn.dataset.pmode;
+      renderProjectModeTabs();
+      renderActiveProjectsMode();
+    };
+  });
+}
+
+function getFilteredProjectsList() {
+  return S.projects.filter(p => {
     const matchQ = !S.filterQuery || p.title.toLowerCase().includes(S.filterQuery) ||
                    (p.description || '').toLowerCase().includes(S.filterQuery) ||
-                   (p.category || '').toLowerCase().includes(S.filterQuery);
+                   (p.category || '').toLowerCase().includes(S.filterQuery) ||
+                   (p.slug || '').toLowerCase().includes(S.filterQuery);
     const matchS = !S.filterStatus || p.status === S.filterStatus;
     return matchQ && matchS;
   });
-  renderProjectsTable($('#projectsTable'), filtered);
+}
+
+async function renderActiveProjectsMode() {
+  const tableWrap = $('#projectsTable');
+  const altWrap = $('#projectsAltMode');
+  const bulkBar = $('#projectsBulkBar');
+  const filtered = getFilteredProjectsList();
+
+  if (S.projectMode === 'table') {
+    tableWrap.hidden = false;
+    altWrap.hidden = true;
+    renderBulkBar();
+    renderProjectsTable(tableWrap, filtered, false);
+    return;
+  }
+
+  tableWrap.hidden = true;
+  if (bulkBar) bulkBar.hidden = true;
+  altWrap.hidden = false;
+
+  if (S.projectMode === 'kanban') {
+    renderKanbanBoard(altWrap, filtered);
+  } else if (S.projectMode === 'order') {
+    renderOrderOrganizer(altWrap, S.projects);
+  } else if (S.projectMode === 'health') {
+    altWrap.innerHTML = '<div class="table-empty">Kører sundheds- og valideringsradar…</div>';
+    try {
+      S.healthReport = await api.getPortfolioHealth();
+      renderHealthRadar(altWrap, S.healthReport);
+    } catch (err) {
+      altWrap.innerHTML = `<div class="table-empty">Fejl: ${esc(err.message)}</div>`;
+    }
+  } else if (S.projectMode === 'snapshots') {
+    altWrap.innerHTML = '<div class="table-empty">Henter versionshistorik…</div>';
+    try {
+      S.snapshots = await api.getSnapshots();
+      renderSnapshotsView(altWrap, S.snapshots);
+    } catch (err) {
+      altWrap.innerHTML = `<div class="table-empty">Fejl: ${esc(err.message)}</div>`;
+    }
+  }
+}
+
+function renderFilteredProjects() {
+  renderActiveProjectsMode();
+}
+
+function renderBulkBar() {
+  const bar = $('#projectsBulkBar');
+  if (!bar) return;
+  if (!S.selectedIds.size || S.projectMode !== 'table') {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  const refs = [...S.selectedIds].map(String);
+  bar.innerHTML = `
+    <div><strong>${refs.length}</strong> valgt til massehandling</div>
+    <div style="display:flex;gap:0.45rem;flex-wrap:wrap">
+      <button type="button" class="btn-primary" data-bulk="publish">Publicer</button>
+      <button type="button" class="btn-outline" data-bulk="draft">Sæt til kladde</button>
+      <button type="button" class="btn-outline" data-bulk="feature">Gør featured</button>
+      <button type="button" class="btn-outline" data-bulk="unfeature">Fjern featured</button>
+      <button type="button" class="btn-ghost" data-bulk="clear">Ryd valg</button>
+    </div>
+  `;
+  bar.querySelectorAll('[data-bulk]').forEach(btn => {
+    btn.onclick = async () => {
+      const act = btn.dataset.bulk;
+      if (act === 'clear') {
+        S.selectedIds.clear();
+        renderActiveProjectsMode();
+        return;
+      }
+      const patch = { refs };
+      if (act === 'publish') patch.status = 'published';
+      if (act === 'draft') patch.status = 'draft';
+      if (act === 'feature') patch.featured = true;
+      if (act === 'unfeature') patch.featured = false;
+      try {
+        const res = await api.batchProjects(patch);
+        toast(`Opdaterede ${res.updated_count} projekt(er)`, 'success');
+        S.selectedIds.clear();
+        await loadProjects();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  });
 }
 
 function renderProjectsTable(container, projects, compact = false) {
@@ -571,10 +714,12 @@ function renderProjectsTable(container, projects, compact = false) {
     return;
   }
 
+  const allChecked = !compact && projects.length > 0 && projects.every(p => S.selectedIds.has(p.id));
   const table = el('table');
   table.innerHTML = `
     <thead>
       <tr>
+        ${!compact ? `<th style="width:36px"><input type="checkbox" id="${container.id}_all" ${allChecked ? 'checked' : ''} aria-label="Vælg alle" /></th>` : ''}
         <th>Titel</th>
         <th>Kategori</th>
         <th>Status</th>
@@ -595,11 +740,12 @@ function renderProjectsTable(container, projects, compact = false) {
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 
     tr.innerHTML = `
+      ${!compact ? `<td><input type="checkbox" class="proj-sel-cb" data-id="${p.id}" ${S.selectedIds.has(p.id) ? 'checked' : ''} aria-label="Vælg ${esc(p.title)}" /></td>` : ''}
       <td>
         <div class="td-title">${esc(p.title)}</div>
-        ${p.slug ? `<div class="td-cat mono" style="margin-top:2px">/case/${esc(p.slug)}</div>` : ''}
+        ${p.slug ? `<div class="td-cat mono" style="margin-top:2px">/arbejde/${esc(p.slug)}</div>` : ''}
       </td>
-      <td class="td-cat">${esc(p.category)}</td>
+      <td class="td-cat">${esc(p.category)}${p.industry ? `<div class="muted small">${esc(p.industry)}</div>` : ''}</td>
       <td><span class="badge badge-${p.status}">${p.status === 'published' ? 'Publiceret' : 'Kladde'}</span></td>
       <td>
         <button class="star-btn ${p.featured ? 'on' : ''}" data-id="${p.id}" data-featured="${p.featured ? 1 : 0}" aria-label="Toggle featured">
@@ -610,6 +756,12 @@ function renderProjectsTable(container, projects, compact = false) {
       <td class="td-cat">${fmtDate(p.created_at)}</td>
       <td>
         <div class="td-actions">
+          <button class="ico-btn preview-btn" data-slug="${esc(p.slug)}" title="Åbn/kopiér signeret preview-link (24t)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          ${!compact ? `<button class="ico-btn clone-btn" data-id="${p.id}" title="Klon som kladde">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>` : ''}
           <button class="ico-btn edit-btn" data-id="${p.id}" title="Rediger">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>
           </button>
@@ -628,9 +780,53 @@ function renderProjectsTable(container, projects, compact = false) {
     tbody.appendChild(tr);
   });
 
-  // Wire up table actions
   container.innerHTML = '';
   container.appendChild(table);
+
+  const allCb = container.querySelector(`#${container.id}_all`);
+  if (allCb) {
+    allCb.onchange = () => {
+      projects.forEach(p => {
+        if (allCb.checked) S.selectedIds.add(p.id);
+        else S.selectedIds.delete(p.id);
+      });
+      renderBulkBar();
+      renderProjectsTable(container, projects, compact);
+    };
+  }
+  container.querySelectorAll('.proj-sel-cb').forEach(cb => {
+    cb.onchange = () => {
+      const id = Number(cb.dataset.id);
+      if (cb.checked) S.selectedIds.add(id);
+      else S.selectedIds.delete(id);
+      renderBulkBar();
+    };
+  });
+
+  // Preview link
+  container.querySelectorAll('.preview-btn').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const res = await api.previewProject(btn.dataset.slug, 24);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(window.location.origin + res.path);
+        }
+        window.open(res.path, '_blank', 'noopener');
+        toast('Preview-link åbnet og kopieret (gyldigt 24t)', 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    };
+  });
+
+  // Clone
+  container.querySelectorAll('.clone-btn').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const cloned = await api.cloneProject(btn.dataset.id);
+        toast(`Klonet som "${cloned.title}"`, 'success');
+        await loadProjects();
+      } catch (err) { toast(err.message, 'error'); }
+    };
+  });
 
   // Edit
   container.querySelectorAll('.edit-btn').forEach(btn => {
@@ -668,15 +864,254 @@ function renderProjectsTable(container, projects, compact = false) {
     btn.onclick = () => {
       showModal(
         `Slet "${btn.dataset.title}"?`,
-        'Projektet og alt dets indhold slettes permanent. Kan ikke fortrydes.',
+        'Projektet fjernes fra listen (et snapshot gemmes, så det kan gendannes under Snapshots).',
         async () => {
           try {
             await api.deleteProject(btn.dataset.id);
-            toast('Projekt slettet', 'success');
+            toast('Projekt slettet (snapshot gemt)', 'success');
             if (S.view === 'dashboard') loadDashboard();
             else loadProjects();
           } catch (err) { toast(err.message, 'error'); }
         }
+      );
+    };
+  });
+}
+
+// ── Kanban Pipeline Mode ───────────────────────────────────────────────────────
+function renderKanbanBoard(container, projects) {
+  const cols = [
+    { key: 'draft', title: 'Kladder', items: projects.filter(p => p.status === 'draft') },
+    { key: 'published', title: 'Publicerede', items: projects.filter(p => p.status === 'published' && !p.featured) },
+    { key: 'featured', title: 'Featured på forsiden', items: projects.filter(p => p.status === 'published' && p.featured) },
+  ];
+
+  container.innerHTML = `<div class="admin-kanban">
+    ${cols.map(col => `
+      <div class="ak-col" data-kcol="${col.key}">
+        <div class="ak-head">
+          <h4>${esc(col.title)}</h4>
+          <span class="snav-badge">${col.items.length}</span>
+        </div>
+        <div class="ak-cards">
+          ${col.items.map(p => `
+            <div class="ak-card" draggable="true" data-kid="${p.id}">
+              <strong>${esc(p.title)}</strong>
+              <div class="ak-card-meta">${esc(p.category)} · ${esc(p.year)} · #${p.sort_order ?? 0}</div>
+              <div class="ak-card-actions">
+                <button type="button" class="btn-ghost" data-kedit="${p.id}">Rediger</button>
+                ${col.key !== 'draft' ? `<button type="button" class="btn-ghost" data-kmove="${p.id}" data-target="draft">→ Kladde</button>` : ''}
+                ${col.key !== 'published' ? `<button type="button" class="btn-ghost" data-kmove="${p.id}" data-target="published">→ Publicer</button>` : ''}
+                ${col.key !== 'featured' ? `<button type="button" class="btn-ghost" data-kmove="${p.id}" data-target="featured">→ Featured ★</button>` : ''}
+              </div>
+            </div>
+          `).join('') || '<div class="muted small">Træk et projekt hertil</div>'}
+        </div>
+      </div>
+    `).join('')}
+  </div>`;
+
+  const applyColumnMove = async (id, target) => {
+    const patch = { refs: [String(id)] };
+    if (target === 'draft') { patch.status = 'draft'; patch.featured = false; }
+    if (target === 'published') { patch.status = 'published'; patch.featured = false; }
+    if (target === 'featured') { patch.status = 'published'; patch.featured = true; }
+    try {
+      await api.batchProjects(patch);
+      toast('Pipeline opdateret', 'success');
+      await loadProjects();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  let dragId = null;
+  container.querySelectorAll('.ak-card').forEach(card => {
+    card.addEventListener('dragstart', () => { dragId = card.dataset.kid; });
+  });
+  container.querySelectorAll('.ak-col').forEach(col => {
+    col.addEventListener('dragover', (e) => { e.preventDefault(); col.classList.add('drag-over'); });
+    col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
+    col.addEventListener('drop', (e) => {
+      e.preventDefault();
+      col.classList.remove('drag-over');
+      if (dragId) applyColumnMove(dragId, col.dataset.kcol);
+    });
+  });
+  container.querySelectorAll('[data-kedit]').forEach(btn => {
+    btn.onclick = () => navigate('form', { editId: Number(btn.dataset.kedit) });
+  });
+  container.querySelectorAll('[data-kmove]').forEach(btn => {
+    btn.onclick = () => applyColumnMove(btn.dataset.kmove, btn.dataset.target);
+  });
+}
+
+// ── Visual Drag-and-Drop Order Mode ────────────────────────────────────────────
+function renderOrderOrganizer(container, projects) {
+  S.orderDraft = [...projects].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
+  function paint() {
+    container.innerHTML = `
+      <div class="price-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.8rem">
+        <div>
+          <strong>Træk og slip for at ændre visningsrækkefølgen</strong>
+          <div class="muted small">Laveste nummer vises først på forsiden og /arbejde.html.</div>
+        </div>
+        <button type="button" class="btn-primary" id="saveOrderBtn">Gem ny rækkefølge</button>
+      </div>
+      <div class="admin-order-list" id="orderListRoot">
+        ${S.orderDraft.map((p, idx) => `
+          <div class="ao-row" draggable="true" data-oidx="${idx}">
+            <span class="ao-num">${String(idx + 1).padStart(2, '0')}</span>
+            <div style="flex:1">
+              <strong>${esc(p.title)}</strong>
+              <span class="muted small" style="margin-left:0.5rem">${esc(p.category)} · ${p.status === 'published' ? 'Publiceret' : 'Kladde'}${p.featured ? ' · ★ Featured' : ''}</span>
+            </div>
+            <div style="display:flex;gap:0.35rem">
+              <button type="button" class="btn-ghost" data-omove="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>Op</button>
+              <button type="button" class="btn-ghost" data-omove="${idx}" data-dir="1" ${idx === S.orderDraft.length - 1 ? 'disabled' : ''}>Ned</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    let fromIdx = null;
+    container.querySelectorAll('.ao-row').forEach(row => {
+      row.addEventListener('dragstart', () => { fromIdx = Number(row.dataset.oidx); });
+      row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        const toIdx = Number(row.dataset.oidx);
+        if (fromIdx === null || fromIdx === toIdx) return;
+        const [moved] = S.orderDraft.splice(fromIdx, 1);
+        S.orderDraft.splice(toIdx, 0, moved);
+        paint();
+      });
+    });
+
+    container.querySelectorAll('[data-omove]').forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.omove);
+        const j = i + Number(btn.dataset.dir);
+        if (j < 0 || j >= S.orderDraft.length) return;
+        [S.orderDraft[i], S.orderDraft[j]] = [S.orderDraft[j], S.orderDraft[i]];
+        paint();
+      };
+    });
+
+    $('#saveOrderBtn').onclick = async () => {
+      try {
+        const order = S.orderDraft.map((p, idx) => ({ id: p.id, sort_order: idx }));
+        await api.reorderProjects(order);
+        toast('Ny rækkefølge gemt', 'success');
+        await loadProjects();
+      } catch (err) { toast(err.message, 'error'); }
+    };
+  }
+
+  paint();
+}
+
+// ── Portfolio Readiness & Health Radar Mode ────────────────────────────────────
+function renderHealthRadar(container, report) {
+  const pill = (ok, label) => `<span class="hc-pill ${ok ? 'ok' : 'miss'}">${ok ? '✓' : '○'} ${esc(label)}</span>`;
+  container.innerHTML = `
+    <div class="health-summary-grid">
+      <div class="stat-card"><div class="sc-label">Gns. sundhed</div><div class="sc-value green">${report.average_score}%</div></div>
+      <div class="stat-card"><div class="sc-label">Klar til udgivelse</div><div class="sc-value">${report.ready_to_publish_count} / ${report.total_projects}</div></div>
+      <div class="stat-card"><div class="sc-label">Med fejl</div><div class="sc-value">${report.with_errors_count}</div></div>
+      <div class="stat-card"><div class="sc-label">Ubrugte uploads</div><div class="sc-value">${report.orphan_uploads_count}</div></div>
+    </div>
+    ${report.projects.map(r => `
+      <div class="health-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+          <div>
+            <strong>${esc(r.title)}</strong>
+            <span class="badge badge-${r.status}" style="margin-left:0.45rem">${r.status === 'published' ? 'Publiceret' : 'Kladde'}</span>
+            <span class="muted small" style="margin-left:0.45rem">Karakter: <strong>${esc(r.grade)}</strong> (${r.score}/100)</span>
+          </div>
+          <div style="display:flex;gap:0.45rem">
+            <button type="button" class="btn-outline" data-hpreview="${esc(r.slug)}">Preview</button>
+            <button type="button" class="btn-primary" data-hedit="${r.id}">Rediger</button>
+          </div>
+        </div>
+        <div class="hc-bar"><span style="width:${r.score}%"></span></div>
+        <div class="hc-checks">
+          ${pill(r.coverage.hero, 'Hero')}
+          ${pill(r.coverage.desktop, 'Desktop 1440px')}
+          ${pill(r.coverage.mobile, 'Mobil 390px')}
+          ${pill(r.coverage.feature, 'Features')}
+          ${pill(r.coverage.video, 'Video/Demo')}
+          ${pill(r.coverage.blocks, `Blokke (${r.blocks_count})`)}
+          ${pill(r.coverage.fact_sheet, 'Faktaark')}
+        </div>
+        ${r.errors.length ? `<div class="muted small" style="color:#FF5060;margin-top:0.55rem">Fejl (${r.errors.length}): ${r.errors.map(e => esc(`${e.field}: ${e.message}`)).join(' · ')}</div>` : ''}
+        ${r.warnings.length ? `<div class="muted small" style="margin-top:0.35rem">Advarsler (${r.warnings.length}): ${r.warnings.slice(0, 4).map(w => esc(`${w.field} (${w.code})`)).join(' · ')}</div>` : ''}
+      </div>
+    `).join('') || '<div class="table-empty">Ingen projekter at analysere endnu.</div>'}
+  `;
+
+  container.querySelectorAll('[data-hedit]').forEach(btn => {
+    btn.onclick = () => navigate('form', { editId: Number(btn.dataset.hedit) });
+  });
+  container.querySelectorAll('[data-hpreview]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const res = await api.previewProject(btn.dataset.hpreview, 24);
+        window.open(res.path, '_blank', 'noopener');
+      } catch (err) { toast(err.message, 'error'); }
+    };
+  });
+}
+
+// ── Snapshots & Rollback Mode ──────────────────────────────────────────────────
+function renderSnapshotsView(container, snapshots) {
+  if (!snapshots.length) {
+    container.innerHTML = '<div class="table-empty">Ingen snapshots gemt endnu. Snapshots gemmes automatisk ved oprettelse, redigering og sletning.</div>';
+    return;
+  }
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Projekt</th>
+            <th>Årsag</th>
+            <th>Tidspunkt</th>
+            <th style="text-align:right">Handling</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${snapshots.map(s => `
+            <tr>
+              <td class="mono">#${s.id}</td>
+              <td><strong>${esc(s.title)}</strong><div class="muted small mono">${esc(s.slug)}</div></td>
+              <td><span class="status-badge mono">${esc(s.reason)}</span></td>
+              <td class="td-cat">${fmtDate(s.created_at)}</td>
+              <td style="text-align:right">
+                <button type="button" class="btn-outline" data-snap-restore="${s.id}" data-snap-title="${esc(s.title)}">Gendan version</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+  container.querySelectorAll('[data-snap-restore]').forEach(btn => {
+    btn.onclick = () => {
+      showModal(
+        `Gendan "${btn.dataset.snapTitle}"?`,
+        `Projektet føres tilbage til snapshot #${btn.dataset.snapRestore}. Den nuværende tilstand gemmes automatisk som nyt snapshot først.`,
+        async () => {
+          try {
+            await api.restoreSnapshot(btn.dataset.snapRestore);
+            toast('Snapshot gendannet', 'success');
+            await loadProjects();
+          } catch (err) { toast(err.message, 'error'); }
+        },
+        'Gendan'
       );
     };
   });
@@ -2082,6 +2517,330 @@ async function resetPricingEditor() {
     try {
       S.pricing = await api.pricingDefaults();
       renderPricingEditor();
+      toast('Standard indlæst — tryk Gem for at udgive', 'info');
+    } catch (err) { toast(err.message, 'error'); }
+  }, 'Indlæs standard');
+}
+
+// ── Portfolio Views & Curated Collections Studio ──────────────────────────────
+const EXP_VIEW_LABELS = {
+  grid: 'Kortvisning (Grid)',
+  showcase: 'Showcase (Cinema)',
+  table: 'Spec-indeks (Tabel)',
+  timeline: 'Tidslinje (År for år)',
+  stack: 'Teknologi-matrix',
+  collections: 'Samlinger-galleri',
+};
+
+const EXP_SORT_LABELS = {
+  manual: 'Kurateret rækkefølge',
+  year_desc: 'Nyeste år først',
+  year_asc: 'Ældste år først',
+  title_asc: 'Titel (A til Å)',
+  updated_desc: 'Senest opdateret',
+};
+
+async function loadPortfolioStudio() {
+  const root = $('#portfolioStudioRoot');
+  if (!root) return;
+  try {
+    const [expRes, cols, projects] = await Promise.all([
+      api.getExperience(),
+      api.getCollections(),
+      api.getProjects(),
+    ]);
+    S.experience = expRes.config;
+    S.experienceRevision = expRes.revision;
+    S.collections = cols;
+    S.projects = projects;
+    const colBadge = $('#collectionCount');
+    if (colBadge) colBadge.textContent = cols.length || '';
+    renderPortfolioStudio();
+  } catch (err) {
+    root.innerHTML = `<div class="table-empty">Kunne ikke indlæse: ${esc(err.message)}</div>`;
+  }
+}
+
+function readExperienceFromDom() {
+  const root = $('#portfolioStudioRoot');
+  if (!root || !S.experience) return S.experience;
+  const enabled_views = [...root.querySelectorAll('[data-exp-view]:checked')].map(cb => cb.value);
+  const presets = [...root.querySelectorAll('[data-preset-row]')].map(row => ({
+    label: row.querySelector('[data-pr="label"]').value.trim(),
+    category: row.querySelector('[data-pr="category"]').value.trim(),
+    industry: row.querySelector('[data-pr="industry"]').value.trim(),
+    tags: row.querySelector('[data-pr="tags"]').value.split(',').map(s => s.trim()).filter(Boolean),
+    view: row.querySelector('[data-pr="view"]').value,
+  })).filter(p => p.label);
+
+  return {
+    enabled_views: enabled_views.length ? enabled_views : ['grid'],
+    default_view: $('#expDefaultView')?.value || 'grid',
+    default_sort: $('#expDefaultSort')?.value || 'manual',
+    enable_compare: !!$('#expCompare')?.checked,
+    enable_quicklook: !!$('#expQuicklook')?.checked,
+    enable_command_palette: !!$('#expCmdPalette')?.checked,
+    enable_industry_filter: !!$('#expIndustry')?.checked,
+    enable_sort_control: !!$('#expSortCtrl')?.checked,
+    enable_case_modes: !!$('#expCaseModes')?.checked,
+    enable_feeds: !!$('#expFeeds')?.checked,
+    spotlight_slug: $('#expSpotlightSlug')?.value || '',
+    spotlight_label: $('#expSpotlightLabel')?.value.trim() || 'Fremhævet case',
+    saved_presets: presets,
+  };
+}
+
+function renderPortfolioStudio() {
+  const root = $('#portfolioStudioRoot');
+  if (!root || !S.experience) return;
+  const cfg = S.experience;
+  const pubProjects = S.projects.filter(p => p.status === 'published');
+  const col = S.editingCollection;
+
+  root.innerHTML = `
+    <section class="price-card">
+      <h3>1. Aktive visninger &amp; standardoplevelse på /arbejde.html</h3>
+      <p class="muted small" style="margin-bottom:0.8rem">Vælg hvilke visningsformer besøgende kan skifte imellem, og hvad der vises som standard.</p>
+      <div class="exp-toggle-grid">
+        ${Object.entries(EXP_VIEW_LABELS).map(([key, label]) => `
+          <label class="price-check">
+            <input type="checkbox" data-exp-view value="${key}" ${cfg.enabled_views.includes(key) ? 'checked' : ''} />
+            ${esc(label)}
+          </label>
+        `).join('')}
+      </div>
+      <div class="field-row">
+        <div class="field-group">
+          <label for="expDefaultView">Standardvisning</label>
+          <select id="expDefaultView">
+            ${Object.entries(EXP_VIEW_LABELS).map(([k, l]) => `<option value="${k}"${cfg.default_view === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="expDefaultSort">Standardsortering</label>
+          <select id="expDefaultSort">
+            ${Object.entries(EXP_SORT_LABELS).map(([k, l]) => `<option value="${k}"${cfg.default_sort === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="expSpotlightSlug">Spotlight-banner øverst på /arbejde.html</label>
+          <select id="expSpotlightSlug">
+            <option value="">Intet spotlight</option>
+            ${pubProjects.map(p => `<option value="${esc(p.slug)}"${cfg.spotlight_slug === p.slug ? ' selected' : ''}>${esc(p.title)} (${p.year})</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="expSpotlightLabel">Spotlight-eyebrow</label>
+          <input id="expSpotlightLabel" type="text" value="${esc(cfg.spotlight_label || 'Fremhævet case')}" />
+        </div>
+      </div>
+
+      <h3 style="margin-top:1rem">2. Interaktive funktioner &amp; feeds</h3>
+      <div class="exp-toggle-grid">
+        <label class="price-check"><input type="checkbox" id="expQuicklook" ${cfg.enable_quicklook !== false ? 'checked' : ''} /> Hurtigvisning (slide-over skuffe)</label>
+        <label class="price-check"><input type="checkbox" id="expCompare" ${cfg.enable_compare !== false ? 'checked' : ''} /> Side-om-side case-sammenligning</label>
+        <label class="price-check"><input type="checkbox" id="expCmdPalette" ${cfg.enable_command_palette !== false ? 'checked' : ''} /> ⌘K Kommandopalette</label>
+        <label class="price-check"><input type="checkbox" id="expIndustry" ${cfg.enable_industry_filter !== false ? 'checked' : ''} /> Branchefilter i toolbar</label>
+        <label class="price-check"><input type="checkbox" id="expSortCtrl" ${cfg.enable_sort_control !== false ? 'checked' : ''} /> Sorteringsvælger for besøgende</label>
+        <label class="price-check"><input type="checkbox" id="expCaseModes" ${cfg.enable_case_modes !== false ? 'checked' : ''} /> Læsetilstande &amp; PDF-print på case-sider</label>
+        <label class="price-check"><input type="checkbox" id="expFeeds" ${cfg.enable_feeds !== false ? 'checked' : ''} /> Publicér /arbejde/feed.json &amp; /arbejde/rss.xml</label>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem">
+        <h3 style="margin:0">3. Hurtigfiltre / Presets (vises som genveje på /arbejde.html)</h3>
+        <button type="button" class="btn-outline" id="addExpPresetBtn">+ Tilføj hurtigfilter</button>
+      </div>
+      <div class="price-options" style="margin-top:0.75rem">
+        ${(cfg.saved_presets || []).map((pr, idx) => `
+          <div class="price-opt" data-preset-row>
+            <div class="field-group"><label>Label</label><input data-pr="label" value="${esc(pr.label || '')}" placeholder="AI i produktion" /></div>
+            <div class="field-group"><label>Kategori</label><input data-pr="category" value="${esc(pr.category || '')}" placeholder="ai / saas" /></div>
+            <div class="field-group"><label>Branche</label><input data-pr="industry" value="${esc(pr.industry || '')}" placeholder="FinTech" /></div>
+            <div class="field-group"><label>Tags (kommasep.)</label><input data-pr="tags" value="${esc((pr.tags || []).join(', '))}" placeholder="Node.js, AI" /></div>
+            <div class="field-group"><label>Visning</label>
+              <select data-pr="view">
+                <option value="">Uændret</option>
+                ${Object.entries(EXP_VIEW_LABELS).map(([k, l]) => `<option value="${k}"${pr.view === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" class="btn-ghost" data-preset-del="${idx}">Fjern</button>
+          </div>
+        `).join('') || '<div class="muted small">Ingen hurtigfiltre oprettet endnu.</div>'}
+      </div>
+    </section>
+
+    <section class="price-card">
+      <div class="lead-detail-head">
+        <div>
+          <h3>4. Kuraterede Samlinger (/arbejde/samling/&lt;slug&gt;)</h3>
+          <p class="muted small">Saml beslægtede cases i tematiske playlister med egne delbare sider.</p>
+        </div>
+        <button type="button" class="btn-primary" id="newCollectionBtn">+ Ny samling</button>
+      </div>
+
+      ${col ? renderCollectionFormHtml(col) : ''}
+
+      <div class="table-wrap" style="margin-top:0.9rem">
+        ${S.collections.length ? `
+          <table>
+            <thead>
+              <tr><th>Samling</th><th>Cases</th><th>Status</th><th>Link</th><th style="text-align:right">Handlinger</th></tr>
+            </thead>
+            <tbody>
+              ${S.collections.map(c => `
+                <tr>
+                  <td>
+                    <strong>${esc(c.title)}</strong>
+                    ${c.badge ? `<span class="status-badge" style="margin-left:0.4rem">${esc(c.badge)}</span>` : ''}
+                    <div class="muted small">${esc(c.subtitle || c.description || '')}</div>
+                  </td>
+                  <td>${c.project_count ?? (c.project_slugs || []).length}</td>
+                  <td><span class="badge badge-${c.status}">${c.status === 'published' ? 'Publiceret' : 'Kladde'}</span></td>
+                  <td><a href="/arbejde/samling/${esc(c.slug)}" target="_blank" rel="noopener" class="mono small">/arbejde/samling/${esc(c.slug)}</a></td>
+                  <td class="td-actions">
+                    <button type="button" class="btn-ghost" data-col-edit="${c.id}">Rediger</button>
+                    <button type="button" class="btn-ghost" data-col-del="${c.id}" data-col-title="${esc(c.title)}">Slet</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        ` : '<div class="table-empty">Ingen samlinger oprettet endnu.</div>'}
+      </div>
+    </section>
+  `;
+
+  $('#addExpPresetBtn').onclick = () => {
+    S.experience = readExperienceFromDom();
+    S.experience.saved_presets = S.experience.saved_presets || [];
+    if (S.experience.saved_presets.length >= 8) { toast('Højst 8 hurtigfiltre', 'error'); return; }
+    S.experience.saved_presets.push({ label: 'Nyt filter', category: '', industry: '', tags: [], view: '' });
+    renderPortfolioStudio();
+  };
+  root.querySelectorAll('[data-preset-del]').forEach(btn => {
+    btn.onclick = () => {
+      S.experience = readExperienceFromDom();
+      S.experience.saved_presets.splice(Number(btn.dataset.presetDel), 1);
+      renderPortfolioStudio();
+    };
+  });
+
+  $('#newCollectionBtn').onclick = () => {
+    S.experience = readExperienceFromDom();
+    S.editingCollection = { id: null, title: '', slug: '', badge: 'Tema', subtitle: '', description: '', status: 'published', sort_order: 0, project_slugs: [] };
+    renderPortfolioStudio();
+  };
+  root.querySelectorAll('[data-col-edit]').forEach(btn => {
+    btn.onclick = () => {
+      S.experience = readExperienceFromDom();
+      const found = S.collections.find(c => c.id === Number(btn.dataset.colEdit));
+      if (found) { S.editingCollection = structuredClone(found); renderPortfolioStudio(); }
+    };
+  });
+  root.querySelectorAll('[data-col-del]').forEach(btn => {
+    btn.onclick = () => {
+      showModal(`Slet samlingen "${btn.dataset.colTitle}"?`, 'Selve projekterne slettes ikke.', async () => {
+        try {
+          await api.deleteCollection(btn.dataset.colDel);
+          toast('Samling slettet', 'success');
+          S.editingCollection = null;
+          await loadPortfolioStudio();
+        } catch (err) { toast(err.message, 'error'); }
+      });
+    };
+  });
+
+  if (col) wireCollectionForm();
+}
+
+function renderCollectionFormHtml(col) {
+  const selected = new Set(col.project_slugs || []);
+  return `
+    <div class="lead-detail" style="margin-top:0.8rem">
+      <div class="lead-detail-head">
+        <h3>${col.id ? 'Rediger samling' : 'Ny samling'}</h3>
+        <button type="button" class="btn-ghost" id="colFormCancel">Luk</button>
+      </div>
+      <div class="field-row">
+        <div class="field-group"><label>Titel</label><input id="colTitle" value="${esc(col.title || '')}" placeholder="AI i produktion" /></div>
+        <div class="field-group"><label>Slug (valgfri)</label><input id="colSlug" value="${esc(col.slug || '')}" placeholder="ai-i-produktion" /></div>
+        <div class="field-group"><label>Badge</label><input id="colBadge" value="${esc(col.badge || '')}" placeholder="Tema" /></div>
+        <div class="field-group"><label>Status</label>
+          <select id="colStatus">
+            <option value="published"${col.status !== 'draft' ? ' selected' : ''}>Publiceret</option>
+            <option value="draft"${col.status === 'draft' ? ' selected' : ''}>Kladde</option>
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field-group"><label>Undertitel</label><input id="colSubtitle" value="${esc(col.subtitle || '')}" /></div>
+        <div class="field-group"><label>Sortering</label><input id="colOrder" type="number" value="${col.sort_order ?? 0}" /></div>
+      </div>
+      <div class="field-group" style="margin-bottom:0.8rem">
+        <label>Beskrivelse (dansk, uden tankestreger)</label>
+        <textarea id="colDesc" rows="2">${esc(col.description || '')}</textarea>
+      </div>
+      <div class="field-group" style="margin-bottom:0.8rem">
+        <label>Vælg projekter i samlingen</label>
+        <div class="col-proj-picker">
+          ${S.projects.map(p => `
+            <label class="price-check" style="min-height:32px">
+              <input type="checkbox" data-col-proj value="${esc(p.slug)}" ${selected.has(p.slug) ? 'checked' : ''} />
+              <span>${esc(p.title)} <span class="muted small">(${p.status === 'published' ? p.year : 'kladde'})</span></span>
+            </label>
+          `).join('') || '<span class="muted small">Opret projekter først.</span>'}
+        </div>
+      </div>
+      <div class="lead-detail-actions">
+        <button type="button" class="btn-primary" id="colFormSave">Gem samling</button>
+      </div>
+    </div>
+  `;
+}
+
+function wireCollectionForm() {
+  $('#colFormCancel').onclick = () => { S.editingCollection = null; renderPortfolioStudio(); };
+  $('#colFormSave').onclick = async () => {
+    const colPayload = {
+      title: $('#colTitle').value.trim(),
+      slug: $('#colSlug').value.trim() || undefined,
+      new_slug: S.editingCollection.id && $('#colSlug').value.trim() ? $('#colSlug').value.trim() : undefined,
+      badge: $('#colBadge').value.trim(),
+      status: $('#colStatus').value,
+      subtitle: $('#colSubtitle').value.trim(),
+      sort_order: Number($('#colOrder').value) || 0,
+      description: $('#colDesc').value.trim(),
+      project_slugs: [...$$('[data-col-proj]:checked')].map(cb => cb.value),
+    };
+    try {
+      if (S.editingCollection.id) await api.updateCollection(S.editingCollection.id, colPayload);
+      else await api.createCollection(colPayload);
+      toast('Samling gemt', 'success');
+      S.editingCollection = null;
+      await loadPortfolioStudio();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+}
+
+async function saveExperienceEditor() {
+  const patch = readExperienceFromDom();
+  try {
+    const res = await api.saveExperience({ patch, revision: S.experienceRevision });
+    S.experience = res.config;
+    S.experienceRevision = res.revision;
+    renderPortfolioStudio();
+    toast('Visningsoplevelsen er gemt og live', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function resetExperienceEditor() {
+  showModal('Nulstil visninger til standard?', 'Standardindstillinger indlæses i formularen. Tryk Gem visningsoplevelse for at udgive.', async () => {
+    try {
+      const res = await api.experienceDefaults();
+      S.experience = res.config;
+      renderPortfolioStudio();
       toast('Standard indlæst — tryk Gem for at udgive', 'info');
     } catch (err) { toast(err.message, 'error'); }
   }, 'Indlæs standard');

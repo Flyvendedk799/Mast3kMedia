@@ -1,0 +1,11 @@
+{
+  "name": "mast3kmedia-portfolio",
+  "version": "2.5.0",
+  "description": "Mast3kMedia portfolio & blog MCP server, multi-view explorer, curated collections, health radar, and Danish case-writing skills.",
+  "author": {
+    "name": "Tobias Mastek",
+    "url": "https://mast3kmedia.dk"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

@@ -135,6 +135,14 @@ Use renderer modules only when evidence supports them:
 - `bulk_import`
 - `set_blocks` — input `{ ref, blocks }`; replaces the project's `blocks` array.
 - `add_media` — input `{ ref, items: [<media item>], replace?: boolean }`; appends (or replaces when `replace:true`) the `media` array; supports `role`/`provider`/`poster`.
+- `query_projects` — multi-view query & projection (`cards`, `spec_table`, `timeline`, `tech_matrix`, `executive_brief`, `full`) with industry/category/tags/tech/year/collection filters and sorting.
+- `compare_projects` — structured side-by-side comparison matrix across 2–5 projects.
+- `audit_portfolio_health` — 0–100 readiness score, A–D grade, media role coverage, validation issues, and orphan upload detection.
+- `clone_project` — duplicate a project into a draft template with optional overrides.
+- `batch_update_projects` — atomic multi-project status, featured, category, industry, tag, tech, and sort_order operations with rollback snapshots.
+- `list_collections`, `get_collection`, `save_collection`, `delete_collection` — curated thematic collections (`/arbejde/samling/<slug>`).
+- `list_project_snapshots`, `restore_project_snapshot` — project revision history and rollback.
+- Admin/ChatGPT OAuth governance tools (`lib/mcp-admin.mjs`): `get_portfolio_experience`, `preview_portfolio_experience`, `update_portfolio_experience` (controls active views, default view/sort, spotlight banner, quick presets, and interactive toggles on `/arbejde.html` and case pages).
 
 ## Evidence Requirements
 

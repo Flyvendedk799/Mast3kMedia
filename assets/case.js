@@ -97,7 +97,48 @@
     charts.forEach((c) => io.observe(c));
   }
 
-  const boot = () => { showcase(); beforeAfter(); chart(); };
+  /* ---- Reading Focus Modes, Copy Link & Print Brief ---- */
+  function readingModes() {
+    const bar = document.getElementById('caseModeBar');
+    if (!bar) return;
+    const main = document.getElementById('main');
+    const btns = Array.from(bar.querySelectorAll('[data-case-mode-btn]'));
+
+    function setMode(mode) {
+      if (main) main.dataset.caseMode = mode;
+      btns.forEach((b) => {
+        const on = b.dataset.caseModeBtn === mode;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      if (window.ScrollTrigger) ScrollTrigger.refresh();
+    }
+
+    btns.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.caseModeBtn)));
+
+    const sp = new URLSearchParams(window.location.search);
+    const initial = sp.get('mode');
+    if (initial && ['full', 'brief', 'tech'].includes(initial)) setMode(initial);
+
+    const copyBtn = bar.querySelector('[data-case-copy-link]');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(window.location.href);
+        }
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = 'Kopieret ✓';
+        setTimeout(() => { copyBtn.textContent = orig; }, 2000);
+      });
+    }
+
+    const printBtn = bar.querySelector('[data-case-print]');
+    if (printBtn) {
+      printBtn.addEventListener('click', () => window.print());
+    }
+  }
+
+  const boot = () => { showcase(); beforeAfter(); chart(); readingModes(); };
   if (document.readyState !== 'loading') boot();
   else document.addEventListener('DOMContentLoaded', boot);
 

@@ -45,6 +45,17 @@ const REQUIRED_MCP_TOOLS = [
   'bulk_import',
   'set_blocks',
   'add_media',
+  'query_projects',
+  'compare_projects',
+  'audit_portfolio_health',
+  'clone_project',
+  'batch_update_projects',
+  'list_collections',
+  'get_collection',
+  'save_collection',
+  'delete_collection',
+  'list_project_snapshots',
+  'restore_project_snapshot',
 ];
 
 const DESTINATION_FILES = [
@@ -2401,7 +2412,9 @@ function extractAdminPayloadKeys(source) {
 
 function extractServerNames(source, callName) {
   const names = [];
-  const pattern = new RegExp(`server\\.${callName}\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g');
+  const pattern = callName === 'tool'
+    ? /(?:server\.tool|server\.registerTool|regTool|\btool)\(\s*['"`]([^'"`]+)['"`]/g
+    : new RegExp(`server\\.${callName}\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g');
   let match;
   while ((match = pattern.exec(source))) names.push(match[1]);
   return names;
@@ -2419,7 +2432,11 @@ async function verifyDestinationContract(portfolioRoot, checks) {
 
   const adminHtml = await readIfPresent(portfolioRoot, 'admin/index.html');
   const adminJs = await readIfPresent(portfolioRoot, 'admin/admin.js');
-  const mcpJs = await readIfPresent(portfolioRoot, 'mcp-server.mjs');
+  const mcpJs = [
+    await readIfPresent(portfolioRoot, 'mcp-server.mjs'),
+    await readIfPresent(portfolioRoot, 'lib/mcp-app.mjs'),
+    await readIfPresent(portfolioRoot, 'lib/mcp-admin.mjs'),
+  ].filter(Boolean).join('\n');
   const adminPayloadFields = extractAdminPayloadKeys(adminJs);
   const mcpFields = extractObjectKeys(mcpJs, 'PROJECT_FIELDS');
   const toolNames = extractServerNames(mcpJs, 'tool');

@@ -20,6 +20,8 @@ const { injectBlogArticle, renderBlogCard, renderBlogPager, parseMarkdown } = re
 const { injectCase } = require('./assets/case-render');
 const casework   = require('./lib/casework');
 const pricingLib = require('./lib/pricing');
+const portfolioViews = require('./lib/portfolio-views');
+const openapiLib = require('./lib/openapi');
 
 const PORT       = process.env.PORT        || 3000;
 const JWT_SECRET = process.env.JWT_SECRET  || 'mast3k_dev_secret_CHANGE_ME';
@@ -156,6 +158,8 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+
+portfolioViews.ensurePortfolioTables(db);
 
 try {
   db.prepare('ALTER TABLE leads ADD COLUMN notes TEXT').run();
@@ -593,32 +597,113 @@ app.get('/', async (req, res, next) => {
   }
 });
 
+function renderWorkListingHtml({ activeCollection = null } = {}) {
+  let html = fs.readFileSync(path.join(__dirname, 'arbejde.html'), 'utf8');
+  let projects = db.prepare('SELECT * FROM projects WHERE status=? ORDER BY sort_order ASC, created_at DESC').all('published').map(fmt);
+  const experience = portfolioViews.readExperience(db).config;
+  const collections = portfolioViews.listCollections(db, { publicOnly: true, hydrate: true });
+
+  const buildWorkCard = (p) => {
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const media = p.thumbnail_url
+      ? '<img src="' + esc(p.thumbnail_url) + '" alt="' + esc(p.title) + '" loading="lazy">'
+      : '<div class="ph-inner"><span class="ph-label">' + esc(p.category || 'Case') + '</span></div>';
+    const badge = esc(p.category || 'Case') + (p.year ? ' · ' + esc(p.year) : '');
+    const tags = (p.tags || []).slice(0, 3).map(t => '<span class="tag">' + esc(t) + '</span>').join('');
+    const tagsHtml = tags ? '<div class="wcard-tags">' + tags + '</div>' : '';
+    const metric = Array.isArray(p.metrics) && p.metrics[0] && p.metrics[0].value
+      ? '<div class="wcard-outcome"><span class="wcard-outcome-n">' + esc(p.metrics[0].value) + '</span> ' + esc(p.metrics[0].label || '') + '</div>'
+      : '';
+    const combinedTags = [...new Set([...(p.tags || []), ...(p.tech_stack || [])])];
+
+    return '<a href="/arbejde/' + esc(p.slug) + '" class="wcard work-item"' +
+      ' data-slug="' + esc(p.slug) + '"' +
+      ' data-cat="' + esc(p.category) + '"' +
+      ' data-industry="' + esc(p.industry || '') + '"' +
+      ' data-year="' + esc(p.year || '') + '"' +
+      ' data-tags="' + esc(combinedTags.join(',')) + '"' +
+      ' data-track="content" data-content-type="case" data-content-id="' + esc(p.slug) + '">' +
+      '<div class="wcard-media' + (p.thumbnail_url ? '' : ' ph') + '">' + media +
+      '<span class="wcard-badge">' + badge + '</span><span class="wcard-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></span></div>' +
+      '<div class="wcard-info"><h3 class="wcard-title">' + esc(p.title) + '</h3><span class="wcard-cat">' + esc(p.year) + '</span></div>' +
+      '<p class="wcard-desc">' + esc(p.description) + '</p>' + metric + tagsHtml + '</a>';
+  };
+
+  let gridProjects = projects;
+  if (activeCollection && Array.isArray(activeCollection.project_slugs)) {
+    const order = new Map(activeCollection.project_slugs.map((s, idx) => [s, idx]));
+    gridProjects = projects.filter(p => order.has(p.slug)).sort((a, b) => order.get(a.slug) - order.get(b.slug));
+  }
+
+  const cardsHtml = gridProjects.map(p => buildWorkCard(p)).join('');
+  html = html.replace(/<div class="work-grid" id="workGrid">[\s\S]*?<\/div>\s*<\/div>\s*<\/section>/, '<div class="work-grid" id="workGrid">' + cardsHtml + '</div></div></section>');
+
+  const bootstrapPayload = {
+    experience,
+    collections,
+    activeCollection: activeCollection ? activeCollection.slug : null,
+    projects: projects.map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      subtitle: p.subtitle || '',
+      category: p.category || '',
+      industry: p.industry || '',
+      year: p.year,
+      client: p.client || '',
+      timeline: p.timeline || '',
+      role_scope: p.role_scope || '',
+      deliverables: p.deliverables || '',
+      services: p.services || '',
+      featured: p.featured,
+      sort_order: p.sort_order,
+      description: p.description || '',
+      long_description: p.long_description || '',
+      challenge: p.challenge || '',
+      approach: p.approach || '',
+      results: p.results || '',
+      tags: p.tags || [],
+      tech_stack: p.tech_stack || [],
+      metrics: p.metrics || [],
+      thumbnail_url: p.thumbnail_url || '',
+      case_url: p.case_url || '',
+      media: p.media || [],
+      blocks_count: (p.blocks || []).length,
+      updated_at: p.updated_at || p.created_at || '',
+    })),
+  };
+  const safeJson = JSON.stringify(bootstrapPayload).replace(/</g, '\\u003c');
+  html = html.replace('</body>', '<script id="m3kPortfolioBootstrap" type="application/json">' + safeJson + '</script>\n</body>');
+
+  if (activeCollection) {
+    const colJsonLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: activeCollection.title,
+      description: activeCollection.description || activeCollection.subtitle || `Kurateret samling af cases fra Mast3kMedia: ${activeCollection.title}.`,
+      url: `${SITE_ORIGIN}/arbejde/samling/${encodeURIComponent(activeCollection.slug)}`,
+      inLanguage: 'da-DK',
+    });
+    html = renderMeasuredPage(html, {
+      fullTitle: `${activeCollection.title} · Casesamling · Mast3kMedia`,
+      description: activeCollection.description || activeCollection.subtitle || `Kurateret samling af projekter: ${activeCollection.title}.`,
+      canonical: `${SITE_ORIGIN}/arbejde/samling/${encodeURIComponent(activeCollection.slug)}`,
+      pageType: 'work_collection',
+      contentType: 'collection',
+      contentId: activeCollection.slug,
+      contentTitle: activeCollection.title,
+      contentCategory: activeCollection.badge || '',
+      jsonLd: colJsonLd,
+    });
+  }
+
+  return html;
+}
+
 app.get('/arbejde.html', (req, res, next) => {
   try {
-    let html = fs.readFileSync(path.join(__dirname, 'arbejde.html'), 'utf8');
-    const projects = db.prepare('SELECT * FROM projects WHERE status=? ORDER BY sort_order ASC, created_at DESC').all('published').map(fmt);
-    
-    const buildWorkCard = (p) => {
-      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-      const media = p.thumbnail_url 
-        ? '<img src="' + esc(p.thumbnail_url) + '" alt="' + esc(p.title) + '" loading="lazy">' 
-        : '<div class="ph-inner"><span class="ph-label">' + esc(p.category || 'Case') + '</span></div>';
-      const badge = esc(p.category || 'Case') + (p.year ? ' · ' + esc(p.year) : '');
-      const tags = (p.tags || []).slice(0, 3).map(t => '<span class="tag">' + esc(t) + '</span>').join('');
-      const tagsHtml = tags ? '<div class="wcard-tags">' + tags + '</div>' : '';
-
-      return '<a href="/arbejde/' + esc(p.slug) + '" class="wcard work-item" data-cat="' + esc(p.category) + '" data-tags="' + esc((p.tags||[]).join(',')) + '" data-track="content" data-content-type="case" data-content-id="' + esc(p.slug) + '">' +
-        '<div class="wcard-media' + (p.thumbnail_url ? '' : ' ph') + '">' + media +
-        '<span class="wcard-badge">' + badge + '</span><span class="wcard-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></span></div>' +
-        '<div class="wcard-info"><h3 class="wcard-title">' + esc(p.title) + '</h3><span class="wcard-cat">' + esc(p.year) + '</span></div>' +
-        '<p class="wcard-desc">' + esc(p.description) + '</p>' + tagsHtml + '</a>';
-    };
-
-    const cardsHtml = projects.map(p => buildWorkCard(p)).join('');
-    html = html.replace(/<div class="work-grid" id="workGrid">[\s\S]*?<\/div>\s*<\/div>\s*<\/section>/, '<div class="work-grid" id="workGrid">' + cardsHtml + '</div></div></section>');
-    
-    res.type('html').send(html);
-  } catch(e) {
+    res.type('html').send(renderWorkListingHtml());
+  } catch (e) {
     next(e);
   }
 });
@@ -1046,8 +1131,87 @@ function renderCasePage(row, preview = false) {
     contentCategory: project.category || '',
   });
   if (preview) html = html.replace('</head>', '<meta name="robots" content="noindex, nofollow" />\n</head>');
+  project._experience = portfolioViews.readExperience(db).config;
   return injectCase(html, project);
 }
+
+// ChatGPT Plugin / Custom GPT Actions manifest & OpenAPI 3.1 schema
+app.get('/.well-known/ai-plugin.json', (_req, res) => {
+  res.json(openapiLib.buildAiPluginManifest(SITE_ORIGIN));
+});
+
+app.get('/api/openapi.json', (_req, res) => {
+  res.json(openapiLib.buildOpenApiSpec(SITE_ORIGIN));
+});
+
+// Public portfolio feeds (JSON Feed 1.1 & RSS 2.0, controllable via admin experience settings)
+app.get('/arbejde/feed.json', (_req, res) => {
+  const exp = portfolioViews.readExperience(db).config;
+  if (exp.enable_feeds === false) return res.status(404).json({ error: 'Portfolio feeds are disabled' });
+  const projects = db.prepare("SELECT * FROM projects WHERE status='published' ORDER BY sort_order ASC, created_at DESC LIMIT 50").all().map(fmt);
+  res.type('application/feed+json; charset=utf-8').send(JSON.stringify({
+    version: 'https://jsonfeed.org/version/1.1',
+    title: 'Mast3kMedia · Cases & Projekter',
+    home_page_url: `${SITE_ORIGIN}/arbejde.html`,
+    feed_url: `${SITE_ORIGIN}/arbejde/feed.json`,
+    language: 'da-DK',
+    items: projects.map((p) => ({
+      id: `${SITE_ORIGIN}/arbejde/${encodeURIComponent(p.slug)}`,
+      url: `${SITE_ORIGIN}/arbejde/${encodeURIComponent(p.slug)}`,
+      external_url: p.case_url || undefined,
+      title: p.title,
+      summary: p.description || '',
+      content_text: [p.long_description, p.challenge, p.approach, p.results].filter(Boolean).join('\n\n'),
+      image: p.thumbnail_url ? absUrl(p.thumbnail_url) : undefined,
+      date_published: new Date((p.created_at || new Date().toISOString()).replace(' ', 'T') + (String(p.created_at || '').endsWith('Z') ? '' : 'Z')).toISOString(),
+      date_modified: new Date((p.updated_at || p.created_at || new Date().toISOString()).replace(' ', 'T') + (String(p.updated_at || '').endsWith('Z') ? '' : 'Z')).toISOString(),
+      tags: [...new Set([p.category, p.industry, ...(p.tags || []), ...(p.tech_stack || [])].filter(Boolean))],
+    })),
+  }, null, 2));
+});
+
+app.get('/arbejde/rss.xml', (_req, res) => {
+  const exp = portfolioViews.readExperience(db).config;
+  if (exp.enable_feeds === false) return res.status(404).type('text/plain').send('Not found');
+  const projects = db.prepare("SELECT * FROM projects WHERE status='published' ORDER BY sort_order ASC, created_at DESC LIMIT 50").all().map(fmt);
+  const items = projects.map((p) => {
+    const pubDate = new Date((p.updated_at || p.created_at || new Date().toISOString()).replace(' ', 'T') + (String(p.updated_at || '').endsWith('Z') ? '' : 'Z')).toUTCString();
+    const url = `${SITE_ORIGIN}/arbejde/${encodeURIComponent(p.slug)}`;
+    const enc = p.thumbnail_url ? `\n      <enclosure url="${escHtml(absUrl(p.thumbnail_url))}" type="image/webp" length="0" />` : '';
+    return `    <item>
+      <title>${escHtml(p.title)}</title>
+      <link>${url}</link>
+      <guid isPermaLink="true">${url}</guid>
+      <pubDate>${pubDate}</pubDate>
+      <description>${escHtml(p.description || '')}</description>
+      <category>${escHtml(p.category || '')}</category>${enc}
+    </item>`;
+  }).join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Mast3kMedia · Cases &amp; Projekter</title>
+    <link>${SITE_ORIGIN}/arbejde.html</link>
+    <description>Udvalgte projekter inden for software, SaaS og AI fra Mast3kMedia.</description>
+    <language>da-DK</language>
+    <atom:link href="${SITE_ORIGIN}/arbejde/rss.xml" rel="self" type="application/rss+xml" />
+${items}
+  </channel>
+</rss>`;
+  res.type('application/rss+xml; charset=utf-8').send(xml);
+});
+
+// Public curated collection page (/arbejde/samling/:slug)
+app.get('/arbejde/samling/:slug', (req, res, next) => {
+  try {
+    const col = portfolioViews.getCollection(db, req.params.slug, { publicOnly: true });
+    if (!col) return res.status(404).type('html').send(notFoundHtml);
+    res.type('html').send(renderWorkListingHtml({ activeCollection: col }));
+  } catch (e) {
+    next(e);
+  }
+});
 
 app.get('/arbejde/:slug', (req, res) => {
   try {
@@ -1118,6 +1282,11 @@ app.get('/sitemap.xml', (_req, res) => {
   }
   for (const c of cats) {
     urls.push(`<url><loc>${SITE_ORIGIN}/blog/kategori/${encodeURIComponent(c.slug)}</loc></url>`);
+  }
+  const collections = db.prepare("SELECT slug, updated_at FROM project_collections WHERE status='published' ORDER BY slug").all();
+  for (const col of collections) {
+    const d = new Date(col.updated_at ? col.updated_at + 'Z' : new Date()).toISOString();
+    urls.push(`<url><loc>${SITE_ORIGIN}/arbejde/samling/${encodeURIComponent(col.slug)}</loc><lastmod>${d}</lastmod></url>`);
   }
   urls.push(`<url><loc>${SITE_ORIGIN}/forfatter/tobias-mastek</loc></url>`);
 
@@ -1241,23 +1410,98 @@ app.get('/api/projects', (req, res) => {
   res.json(db.prepare(sql).all(...args).map(fmt));
 });
 
-// ── Public: tags + categories (for work-page filter chips) ──────────────────────
+// ── Public: tags + categories + industries + years (for work-page filter chips) ──
 app.get('/api/tags', (req, res) => {
   const rows = db.prepare(
-    'SELECT tags, tech_stack, category FROM projects WHERE status=?'
+    'SELECT tags, tech_stack, category, industry, year FROM projects WHERE status=?'
   ).all('published');
   const tagSet = new Set();
+  const techSet = new Set();
   const catSet = new Set();
+  const indSet = new Set();
+  const yearSet = new Set();
   for (const r of rows) {
     for (const t of safeJSON(r.tags, []))       if (t) tagSet.add(String(t));
-    for (const t of safeJSON(r.tech_stack, []))  if (t) tagSet.add(String(t));
+    for (const t of safeJSON(r.tech_stack, [])) {
+      if (t) {
+        tagSet.add(String(t));
+        techSet.add(String(t));
+      }
+    }
     if (r.category) catSet.add(String(r.category));
+    if (r.industry) indSet.add(String(r.industry));
+    if (r.year) yearSet.add(Number(r.year));
   }
   const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
   res.json({
     tags:       [...tagSet].sort(byName),
+    tech_stack: [...techSet].sort(byName),
     categories: [...catSet].sort(byName),
+    industries: [...indSet].sort(byName),
+    years:      [...yearSet].sort((a, b) => b - a),
   });
+});
+
+// ── Public: portfolio experience, collections, multi-view query & comparison ──
+app.get('/api/portfolio/experience', (_req, res) => {
+  const { config } = portfolioViews.readExperience(db);
+  const collections = portfolioViews.listCollections(db, { publicOnly: true, hydrate: true });
+  const published = db.prepare("SELECT * FROM projects WHERE status='published' ORDER BY sort_order ASC, created_at DESC").all().map(fmt);
+  res.json({
+    ...config,
+    collections,
+    tech_matrix: portfolioViews.buildTechMatrix(published),
+    timeline: portfolioViews.buildTimeline(published),
+  });
+});
+
+app.get('/api/collections', (_req, res) => {
+  res.json(portfolioViews.listCollections(db, { publicOnly: true, hydrate: true }));
+});
+
+app.get('/api/collections/:slug', (req, res) => {
+  const col = portfolioViews.getCollection(db, req.params.slug, { publicOnly: true });
+  if (!col) return res.status(404).json({ error: 'Not found' });
+  res.json(col);
+});
+
+app.get('/api/projects/query', (req, res) => {
+  try {
+    const q = req.query || {};
+    res.json(portfolioViews.queryProjects(db, {
+      status: 'published',
+      view: q.view || 'cards',
+      search: q.search,
+      category: q.category,
+      industry: q.industry,
+      tags: q.tags || q.tag,
+      tag_mode: q.tag_mode,
+      tech: q.tech,
+      year: q.year,
+      year_min: q.year_min,
+      year_max: q.year_max,
+      featured: q.featured !== undefined ? ['1', 'true'].includes(String(q.featured)) : undefined,
+      has_metrics: q.has_metrics !== undefined ? ['1', 'true'].includes(String(q.has_metrics)) : undefined,
+      has_video: q.has_video !== undefined ? ['1', 'true'].includes(String(q.has_video)) : undefined,
+      has_live_url: q.has_live_url !== undefined ? ['1', 'true'].includes(String(q.has_live_url)) : undefined,
+      collection: q.collection,
+      sort: q.sort,
+      limit: q.limit,
+    }));
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+app.get('/api/projects/compare', (req, res) => {
+  const exp = portfolioViews.readExperience(db).config;
+  if (exp.enable_compare === false) return res.status(403).json({ error: 'Sammenligning er slået fra' });
+  try {
+    const refs = String(req.query.refs || '').split(',').map((s) => s.trim()).filter(Boolean);
+    res.json(portfolioViews.compareProjects(db, refs, { publicOnly: true }));
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
 });
 
 app.get('/api/projects/:slug', (req, res) => {
@@ -1374,6 +1618,7 @@ app.get('/api/admin/stats', requireAuth, (req, res) => {
     blog_published: n("SELECT COUNT(*) n FROM blog_posts WHERE status='published'"),
     blog_drafts:    n("SELECT COUNT(*) n FROM blog_posts WHERE status='draft'"),
     blog_categories:n('SELECT COUNT(*) n FROM blog_categories'),
+    collections:    n('SELECT COUNT(*) n FROM project_collections'),
   });
 });
 
@@ -1480,6 +1725,83 @@ app.delete('/api/admin/uploads/:name', requireAuth, (req, res) => {
   }
 });
 
+// ── Admin: portfolio experience, health radar, collections, snapshots, batch & clone ──
+app.get('/api/admin/portfolio/experience', requireAuth, (_req, res) => {
+  res.json(portfolioViews.readExperience(db));
+});
+
+app.get('/api/admin/portfolio/experience/defaults', requireAuth, (_req, res) => {
+  res.json({ config: portfolioViews.defaultExperience() });
+});
+
+app.post('/api/admin/portfolio/experience/preview', requireAuth, (req, res) => {
+  try {
+    res.json(portfolioViews.previewExperience(db, (req.body && req.body.patch) || req.body || {}));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.put('/api/admin/portfolio/experience', requireAuth, (req, res) => {
+  try {
+    const body = req.body || {};
+    const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
+    res.json(portfolioViews.saveExperience(db, patch, body.revision));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.get('/api/admin/portfolio/health', requireAuth, async (req, res, next) => {
+  try {
+    res.json(await portfolioViews.auditPortfolioHealth(db, { remote: req.query.remote === '1' }));
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.get('/api/admin/collections', requireAuth, (_req, res) => {
+  res.json(portfolioViews.listCollections(db, { publicOnly: false, hydrate: true }));
+});
+
+app.post('/api/admin/collections', requireAuth, (req, res) => {
+  try {
+    res.status(201).json(portfolioViews.saveCollection(db, req.body || {}));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.put('/api/admin/collections/:ref', requireAuth, (req, res) => {
+  const old = portfolioViews.findCollection(db, req.params.ref);
+  if (!old) return res.status(404).json({ error: 'Not found' });
+  try {
+    res.json(portfolioViews.saveCollection(db, req.body || {}, old));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.delete('/api/admin/collections/:ref', requireAuth, (req, res) => {
+  try {
+    res.json(portfolioViews.deleteCollection(db, req.params.ref));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.get('/api/admin/snapshots', requireAuth, (req, res) => {
+  res.json(portfolioViews.listSnapshots(db, req.query.ref, { limit: req.query.limit }));
+});
+
+app.post('/api/admin/snapshots/:id/restore', requireAuth, (req, res) => {
+  try {
+    res.json(portfolioViews.restoreSnapshot(db, req.params.id));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
 // ── Admin: CRUD ────────────────────────────────────────────────────────────────
 app.get('/api/admin/projects', requireAuth, (req, res) => {
   res.json(
@@ -1490,10 +1812,40 @@ app.get('/api/admin/projects', requireAuth, (req, res) => {
 
 app.get('/api/admin/projects/schema', requireAuth, (req, res) => res.json(casework.describe()));
 
+app.post('/api/admin/projects/batch', requireAuth, (req, res) => {
+  try {
+    res.json(portfolioViews.batchUpdateProjects(db, req.body || {}));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.post('/api/admin/projects/compare', requireAuth, (req, res) => {
+  try {
+    res.json(portfolioViews.compareProjects(db, (req.body || {}).refs, { publicOnly: false }));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
 app.get('/api/admin/projects/:ref', requireAuth, (req, res) => {
   const row = casework.findProject(db, req.params.ref);
   if (!row) return res.status(404).json({ error: 'Not found' });
   res.json(fmt(row));
+});
+
+app.post('/api/admin/projects/:ref/clone', requireAuth, (req, res) => {
+  try {
+    res.status(201).json(portfolioViews.cloneProject(db, req.params.ref, req.body || {}));
+  } catch (e) {
+    sendError(res, e);
+  }
+});
+
+app.get('/api/admin/projects/:ref/snapshots', requireAuth, (req, res) => {
+  const row = casework.findProject(db, req.params.ref);
+  if (!row) return res.status(404).json({ error: 'Not found' });
+  res.json(portfolioViews.listSnapshots(db, row.id, { limit: req.query.limit }));
 });
 
 app.get('/api/admin/projects/:ref/validate', requireAuth, async (req, res, next) => {
@@ -1518,7 +1870,9 @@ app.post('/api/admin/projects/:ref/preview', requireAuth, (req, res) => {
 
 app.post('/api/admin/projects', requireAuth, (req, res) => {
   try {
-    res.status(201).json(casework.saveProject(db, req.body || {}));
+    const created = casework.saveProject(db, req.body || {});
+    portfolioViews.recordSnapshot(db, created, 'created');
+    res.status(201).json(created);
   } catch (e) {
     sendError(res, e);
   }
@@ -1528,6 +1882,7 @@ app.put('/api/admin/projects/:id', requireAuth, (req, res) => {
   const old = db.prepare('SELECT * FROM projects WHERE id=?').get(req.params.id);
   if (!old) return res.status(404).json({ error: 'Not found' });
   try {
+    portfolioViews.recordSnapshot(db, old, 'before-update');
     res.json(casework.saveProject(db, req.body || {}, old));
   } catch (e) {
     sendError(res, e);
@@ -1535,8 +1890,10 @@ app.put('/api/admin/projects/:id', requireAuth, (req, res) => {
 });
 
 app.delete('/api/admin/projects/:id', requireAuth, (req, res) => {
-  const r = db.prepare('DELETE FROM projects WHERE id=?').run(req.params.id);
-  if (!r.changes) return res.status(404).json({ error: 'Not found' });
+  const old = db.prepare('SELECT * FROM projects WHERE id=?').get(req.params.id);
+  if (!old) return res.status(404).json({ error: 'Not found' });
+  portfolioViews.recordSnapshot(db, old, 'before-delete');
+  db.prepare('DELETE FROM projects WHERE id=?').run(req.params.id);
   res.json({ ok: true });
 });
 
