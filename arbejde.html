@@ -15,8 +15,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <title>Arbejde — Mast3kMedia</title>
 <meta name="description" content="Udvalgte cases fra Mast3kMedia — software, SaaS, AI og vækst for ambitiøse virksomheder." />
 <link rel="canonical" href="https://mast3kmedia.dk/arbejde.html" />
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
 <meta name="theme-color" content="#07070A" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Mast3kMedia" />
@@ -34,9 +34,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta name="twitter:image" content="https://mast3kmedia.dk/assets/og-image.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="assets/base.css?v=20260818-hero" />
-<link rel="stylesheet" href="assets/sub.css?v=20260818-hero" />
-<link rel="stylesheet" href="assets/work.css?v=20260818-hero" />
+<link rel="stylesheet" href="/assets/base.css?v=20260818-hero" />
+<link rel="stylesheet" href="/assets/sub.css?v=20260818-hero" />
+<link rel="stylesheet" href="/assets/work.css?v=20261212-views" />
 </head>
 <body>
 <!-- Google Tag Manager (noscript) -->
@@ -94,12 +94,40 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <section class="section-pad" style="padding-top:clamp(1rem,3vw,2rem)">
   <div class="shell">
+    <div id="workSpotlight" class="work-spotlight" hidden></div>
+    <div id="workCollectionsStrip" class="work-collections-strip" hidden></div>
+
     <div class="work-toolbar" data-reveal="up">
-      <div class="work-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" placeholder="Søg i cases — titel, beskrivelse, tags, tech…" aria-label="Søg i cases" autocomplete="off" />
-        <button type="button" class="work-search-clear" aria-label="Ryd søgning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg></button>
+      <div class="work-top-controls">
+        <div class="work-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="Søg i cases: titel, beskrivelse, tags, tech…" aria-label="Søg i cases" autocomplete="off" />
+          <kbd class="work-kbd mono" id="workCmdTrigger" title="Åbn hurtigsøgning (⌘K)">⌘K</kbd>
+          <button type="button" class="work-search-clear" aria-label="Ryd søgning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg></button>
+        </div>
+
+        <div class="work-view-controls">
+          <div class="work-views" id="workViewSwitcher" role="tablist" aria-label="Vælg visning"></div>
+          <div class="work-meta-controls">
+            <select id="workIndustrySelect" class="work-select mono" aria-label="Filtrér efter branche" hidden>
+              <option value="">Alle brancher</option>
+            </select>
+            <select id="workSortSelect" class="work-select mono" aria-label="Sortér projekter">
+              <option value="manual">Kurateret rækkefølge</option>
+              <option value="year_desc">Nyeste år først</option>
+              <option value="year_asc">Ældste år først</option>
+              <option value="title_asc">Titel (A til Å)</option>
+              <option value="updated_desc">Senest opdateret</option>
+            </select>
+            <button type="button" id="workShareViewBtn" class="work-util-btn mono" title="Kopiér link til aktuel visning og filtre">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Del visning</span>
+            </button>
+          </div>
+        </div>
       </div>
+
+      <div id="workPresets" class="work-presets" hidden></div>
 
       <div class="work-bar">
         <div class="filters">
@@ -116,11 +144,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div class="work-chips" aria-label="Filtrér efter tag og teknologi"></div>
     </div>
 
+    <div id="workActiveBanner" class="work-active-banner" hidden></div>
+
     <div class="work-empty">
       <div class="we-title">Ingen cases matcher</div>
       <p class="we-sub">Prøv et andet søgeord eller fjern nogle filtre. <a href="/kontakt.html" class="ulink">Skriv til mig</a>, hvis du leder efter noget bestemt.</p>
       <button type="button" class="work-reset">Nulstil filtre</button>
     </div>
+
+    <div id="workAltViews" class="work-alt-views" hidden></div>
 
     <p class="page-intro work-no-cases" style="margin-top:2rem">Der er ingen cases at vise her lige nu. <a href="/kontakt.html" class="ulink">Skriv til mig</a>, hvis du vil høre om relevant arbejde.</p>
     <style>.work-no-cases{display:none}.shell:has(>.work-grid:empty)>.work-no-cases{display:block}.shell:has(>.work-grid:empty)>.work-empty{display:none}</style>
@@ -155,7 +187,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@studio-freight/lenis@1.0.42/dist/lenis.min.js" defer></script>
-<script src="assets/anim.js?v=20260927-hotfix" defer></script>
-<script src="assets/work.js?v=20260818-hero"></script>
+<script src="/assets/anim.js?v=20260927-hotfix" defer></script>
+<script src="/assets/work.js?v=20261212-views"></script>
 </body>
 </html>

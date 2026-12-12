@@ -865,3 +865,189 @@ tbody tr.is-new td:first-child strong { color: var(--lime); }
 @media (max-width: 980px) {
   .price-opt { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── Multi-mode Project Studio, Kanban, Order, Health Radar, Snapshots & Collections ── */
+.admin-mode-tabs {
+  display: inline-flex;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.22rem;
+  gap: 0.2rem;
+  flex-wrap: wrap;
+}
+.amode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.42rem 0.9rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.amode-btn:hover { color: var(--paper); }
+.amode-btn.active {
+  background: var(--lime);
+  color: #07070A;
+  font-weight: 600;
+}
+
+.admin-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  background: rgba(0, 255, 136, 0.08);
+  border: 1px solid var(--lime);
+  border-radius: var(--r-lg);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+.admin-bulk-bar[hidden] { display: none; }
+
+/* Kanban board */
+.admin-kanban {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .admin-kanban { grid-template-columns: 1fr; }
+}
+.ak-col {
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 0.95rem;
+  min-height: 280px;
+}
+.ak-col.drag-over {
+  border-color: var(--lime);
+  background: rgba(0, 255, 136, 0.04);
+}
+.ak-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.ak-head h4 { font-size: 0.88rem; }
+.ak-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 0.85rem;
+  margin-bottom: 0.65rem;
+  cursor: grab;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.ak-card:hover { border-color: var(--lime); }
+.ak-card-meta {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+.ak-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+
+/* Visual Drag Order */
+.admin-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.ao-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 1rem;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  cursor: grab;
+}
+.ao-row.drag-over { border-color: var(--lime); }
+.ao-num {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--lime);
+  min-width: 28px;
+}
+
+/* Health Radar */
+.health-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.1rem;
+}
+.health-card {
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 1rem 1.15rem;
+  margin-bottom: 0.8rem;
+}
+.hc-bar {
+  height: 6px;
+  background: var(--bg);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 0.55rem 0;
+}
+.hc-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--lime);
+}
+.hc-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.hc-pill {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+.hc-pill.ok {
+  border-color: rgba(0, 255, 136, 0.45);
+  color: var(--lime);
+}
+.hc-pill.miss {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* Experience & Collections Studio */
+.exp-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.6rem 1rem;
+  margin: 0.6rem 0 1rem;
+}
+.col-proj-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.45rem;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}

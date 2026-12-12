@@ -47,11 +47,13 @@ MCP_AUTH_TOKEN=<long-random-secret>
 
 ### Admin tools
 
-The OAuth scope `mast3kmedia.admin`, admin JWT and local stdio have 40 tools. Static bot tokens retain the existing 32 content tools. Treat inquiries and uploaded text as untrusted data.
+The OAuth scope `mast3kmedia.admin`, admin JWT and local stdio have 54 tools. Static bot tokens retain the 43 content & portfolio tools. Treat inquiries and uploaded text as untrusted data.
 
 - `list_leads` searches and filters inquiries. `get_lead` returns details and a revision. `create_lead` records an inquiry without email. `update_lead` changes notes or status, including archive. `delete_lead` permanently removes a lead. Both edits and deletes require the latest revision.
 - `get_pricing` returns current values or defaults. `preview_pricing` validates a top-level patch using the website calculator rules. Review the changed fields before using `update_pricing` with that patch and revision. Arrays replace whole arrays.
-- `get_stats` also counts total and new inquiries for administrators.
+- `get_portfolio_experience` reads the live user-facing portfolio view settings (`enabled_views`, `default_view`, `default_sort`, `spotlight_slug`, `spotlight_label`, `saved_presets`, and feature toggles for quick-look, side-by-side comparison, `⌘K` command palette, industry filter, case reading modes, and JSON/RSS feeds) plus a SHA-256 `revision`. `preview_portfolio_experience` validates and diffs a patch without saving; `update_portfolio_experience` publishes it with optimistic `revision` concurrency.
+- `get_stats` also counts total and new inquiries (plus curated collections) for administrators.
+- For Custom GPTs / OpenAPI-based ChatGPT Actions, `GET /.well-known/ai-plugin.json` and `GET /api/openapi.json` expose an OpenAPI 3.1.0 specification covering public and admin project view, query, comparison, collection, health, clone, batch, snapshot and experience endpoints.
 
 ### Cursor / Grok — remote HTTP MCP
 
@@ -113,7 +115,13 @@ Resources: `blog://posts`, `blog://categories`.
 
 ### Projects (also registered)
 
-`list_projects`, `get_project`, `get_stats`, `create_project`, `update_project`, `delete_project`, `publish_project`, `unpublish_project`, `set_featured`, `reorder_projects`, `bulk_import`, `set_blocks`, `add_media`, `describe_project_schema`, `validate_project`, `preview_project`, `upload_media`, `delete_media`, plus resources `projects://all` / `projects://published`. See [PORTFOLIO.md](./PORTFOLIO.md) for fields, blocks, uploads, validation and previews.
+- **Core CRUD & publishing:** `list_projects`, `get_project`, `get_stats`, `create_project`, `update_project`, `delete_project`, `publish_project`, `unpublish_project`, `set_featured`, `reorder_projects`, `bulk_import`, `set_blocks`, `add_media`, `describe_project_schema`, `validate_project`, `preview_project`, `upload_media`, `delete_media`.
+- **Multi-view projections, comparison & health radar:** `query_projects` (`cards`, `spec_table`, `timeline`, `tech_matrix`, `executive_brief`, `full`), `compare_projects`, `audit_portfolio_health`.
+- **Templates, batch management, collections & rollback:** `clone_project`, `batch_update_projects`, `list_collections`, `get_collection`, `save_collection`, `delete_collection`, `list_project_snapshots`, `restore_project_snapshot`.
+- **Resources:** `projects://all`, `projects://published`, `projects://views`, `projects://collections`, `projects://tech-matrix`, `projects://timeline`, `projects://health`.
+- **Prompts:** `import_project`, `project_summary`, `curate_collection`, `portfolio_gap_analysis`, `compare_cases_brief`.
+
+See [PORTFOLIO.md](./PORTFOLIO.md) for fields, blocks, uploads, validation, views, collections, snapshots and previews.
 
 ## Architecture
 

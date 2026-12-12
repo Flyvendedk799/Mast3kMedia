@@ -565,3 +565,117 @@ body.lb-lock { overflow: hidden; }
 @media (max-width: 640px) {
   .rail-5 { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ============================================================
+   Case Reading Focus Bar, Section Jumps & Print/PDF Mode
+   ============================================================ */
+.case-mode-bar {
+  position: sticky;
+  top: 72px;
+  z-index: 40;
+  background: rgba(7, 7, 10, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-block: 1px solid var(--line);
+  padding: 0.65rem 0;
+}
+.case-mode-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+.case-modes {
+  display: inline-flex;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  padding: 0.18rem;
+  gap: 0.15rem;
+}
+.case-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: all 0.2s var(--ease);
+}
+.case-mode-btn:hover { color: var(--paper); }
+.case-mode-btn.active {
+  background: var(--lime);
+  color: var(--on-lime, #07070A);
+  font-weight: 600;
+}
+.case-jumps {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.case-jump {
+  font-size: 0.66rem;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0.3rem 0.65rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--line-soft);
+  white-space: nowrap;
+  transition: border-color 0.2s, color 0.2s;
+}
+.case-jump:hover {
+  border-color: var(--lime);
+  color: var(--lime);
+}
+.case-utils {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.case-util-btn {
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--muted);
+  font-size: 0.66rem;
+  padding: 0.38rem 0.78rem;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.case-util-btn:hover {
+  border-color: var(--lime);
+  color: var(--lime);
+}
+
+main[data-case-mode="brief"] [data-case-group="tech"] {
+  display: none !important;
+}
+main[data-case-mode="tech"] [data-case-group="brief"] {
+  display: none !important;
+}
+
+@media print {
+  .nav, .menu, .blueprint, .scroll-prog, .case-mode-bar, .related-section, .next-cta, .footer {
+    display: none !important;
+  }
+  body, .case-page {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .muted, .kv-k, .eyebrow {
+    color: #444444 !important;
+  }
+  .page-title, .ih-title, .kv-v, .metric-n {
+    color: #000000 !important;
+  }
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
